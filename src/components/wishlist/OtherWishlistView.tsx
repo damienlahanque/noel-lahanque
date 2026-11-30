@@ -18,7 +18,15 @@ function isGiftAvailable(gift: GiverGiftDTO): boolean {
 }
 
 export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoupleId }) => {
-  const { currentCouple, couples, dataVersion, navigate, refreshFamilyData, showToast } = useApp();
+  const {
+    currentCouple,
+    currentMemberRole,
+    couples,
+    dataVersion,
+    navigate,
+    refreshFamilyData,
+    showToast,
+  } = useApp();
 
   const [gifts, setGifts] = useState<GiverGiftDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,7 +107,7 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
   ) => {
     setBusyGiftId(giftId);
     try {
-      await wishlistService.reserveGift(giftId, currentCouple.id, options);
+      await wishlistService.reserveGift(giftId, currentCouple.id, currentMemberRole, options);
       showToast(
         options?.isGroupGift
           ? 'Participation au cadeau commun enregistrée !'

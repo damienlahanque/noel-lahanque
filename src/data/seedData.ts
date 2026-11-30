@@ -4,6 +4,7 @@ export interface RawReservation {
   id: string;
   gift_id: string;
   reserved_by_couple_id: string;
+  reserved_by_member_role?: 'partner_1' | 'partner_2' | null;
   is_purchased: boolean;
   is_group_gift: boolean;
   contribution_amount: number | null;

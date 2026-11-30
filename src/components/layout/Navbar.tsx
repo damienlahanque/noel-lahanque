@@ -14,6 +14,7 @@ import { getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
 export const Navbar: React.FC = () => {
   const {
     currentCouple,
+    currentMemberName,
     family,
     shoppingList,
     view,
@@ -133,7 +134,7 @@ export const Navbar: React.FC = () => {
               {getCoupleInitials(currentCouple)}
             </span>
             <span className="hidden sm:inline text-sm font-medium text-charcoal max-w-[150px] truncate">
-              {displayName}
+              {currentCouple.partner_2_name ? currentMemberName : displayName}
             </span>
             <ChevronDown className="w-4 h-4 text-slateMuted" />
           </button>
@@ -145,10 +146,14 @@ export const Navbar: React.FC = () => {
                   Connecté en tant que
                 </p>
                 <p className="font-serif text-base font-semibold text-pine mt-0.5 truncate">
-                  {displayName}
+                  {currentCouple.partner_2_name ? currentMemberName : displayName}
                 </p>
-                {currentCouple.nickname && (
-                  <p className="text-xs text-slateMuted truncate">{currentCouple.couple_name}</p>
+                {currentCouple.partner_2_name ? (
+                  <p className="text-xs text-slateMuted truncate">{displayName}</p>
+                ) : (
+                  currentCouple.nickname && (
+                    <p className="text-xs text-slateMuted truncate">{currentCouple.couple_name}</p>
+                  )
                 )}
               </div>
 

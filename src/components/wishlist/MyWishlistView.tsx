@@ -1,33 +1,63 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Gift, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Plus, Gift, ShieldCheck, ArrowLeft, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { wishlistService } from '../../services/wishlistService';
-import type { GiftFormInput, OwnerGiftDTO } from '../../types/database';
+import type { GiftFormInput, GiverGiftDTO, MemberRole, OwnerGiftDTO } from '../../types/database';
 import { RecipientTabs, type RecipientFilter } from './RecipientTabs';
-import { OwnerGiftCard } from './GiftCard';
+import { GiverGiftCard, OwnerGiftCard } from './GiftCard';
 import { GiftFormModal } from './GiftFormModal';
 
 export const MyWishlistView: React.FC = () => {
-  const { currentCouple, dataVersion, navigate, refreshFamilyData, showToast } = useApp();
+  const {
+    currentCouple,
+    currentMemberRole,
+    partnerName,
+    dataVersion,
+    navigate,
+    refreshFamilyData,
+    showToast,
+  } = useApp();
 
   const [gifts, setGifts] = useState<OwnerGiftDTO[]>([]);
+  const [partnerSecretGifts, setPartnerSecretGifts] = useState<GiverGiftDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<RecipientFilter>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingGift, setEditingGift] = useState<OwnerGiftDTO | null>(null);
+  const [busyGiftId, setBusyGiftId] = useState<string | null>(null);
+
+  const partnerRole: MemberRole | null =
+    currentCouple?.partner_2_name
+      ? currentMemberRole === 'partner_1'
+        ? 'partner_2'
+        : 'partner_1'
+      : null;
+
+  const isViewingPartnerSecretTab = Boolean(partnerRole && filter === partnerRole);
 
   const loadGifts = useCallback(async () => {
     if (!currentCouple) return;
     try {
-      // Appel strictement propriétaire : aucune donnée de réservation n'est chargée.
-      const data = await wishlistService.getOwnerWishlist(currentCouple.id);
-      setGifts(data);
+      const ownerData = await wishlistService.getOwnerWishlist(currentCouple.id);
+      setGifts(ownerData);
+
+      // Charge les réservations/discussions secrètes UNIQUEMENT pour les cadeaux
+      // individuels du partenaire (jamais 'couple', jamais mes propres cadeaux).
+      if (currentCouple.partner_2_name) {
+        const partnerData = await wishlistService.getPartnerSecretGifts(
+          currentCouple.id,
+          currentMemberRole
+        );
+        setPartnerSecretGifts(partnerData);
+      } else {
+        setPartnerSecretGifts([]);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Erreur de chargement.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [currentCouple, showToast]);
+  }, [currentCouple, currentMemberRole, showToast]);
 
   useEffect(() => {
     void loadGifts();
@@ -84,6 +114,60 @@ export const MyWishlistView: React.FC = () => {
     await loadGifts();
   };
 
+  const handleReservePartnerGift = async (
+    giftId: string,
+    options?: { isGroupGift?: boolean; contributionAmount?: number | null }
+  ) => {
+    setBusyGiftId(giftId);
+    try {
+      await wishlistService.reserveGift(giftId, currentCouple.id, currentMemberRole, options);
+      showToast(
+        options?.isGroupGift
+          ? `Participation enregistrée en secret pour ${partnerName} !`
+          : `Cadeau réservé en secret pour ${partnerName} ! Retrouvez-le dans « Mes réservations ».`
+      );
+      await loadGifts();
+      await refreshFamilyData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Impossible de réserver.', 'error');
+      await loadGifts();
+    } finally {
+      setBusyGiftId(null);
+    }
+  };
+
+  const handleCancelPartnerReservation = async (giftId: string) => {
+    setBusyGiftId(giftId);
+    try {
+      await wishlistService.cancelReservation(giftId, currentCouple.id);
+      showToast('Réservation secrète annulée.', 'info');
+      await loadGifts();
+      await refreshFamilyData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible d'annuler.", 'error');
+    } finally {
+      setBusyGiftId(null);
+    }
+  };
+
+  const handleAddPartnerComment = async (giftId: string, content: string) => {
+    try {
+      await wishlistService.addGiftComment(giftId, currentCouple.id, content);
+      await loadGifts();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible d'envoyer le message.", 'error');
+    }
+  };
+
+  const handleDeletePartnerComment = async (commentId: string) => {
+    try {
+      await wishlistService.deleteGiftComment(commentId, currentCouple.id);
+      await loadGifts();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Impossible de supprimer le message.', 'error');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* En-tête */}
@@ -115,14 +199,32 @@ export const MyWishlistView: React.FC = () => {
         </button>
       </div>
 
-      {/* Note discrète anti-spoiler */}
-      <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-pine-soft/60 border border-pine/15 text-xs text-pine">
-        <ShieldCheck className="w-4 h-4 shrink-0" />
-        <span>
-          <strong>Mode surprise activé :</strong> les réservations effectuées par votre famille sur
-          cette liste restent totalement invisibles pour vous.
-        </span>
-      </div>
+      {/* Note contextuelle anti-spoiler */}
+      {isViewingPartnerSecretTab && partnerName ? (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-gold-soft/85 border border-gold/35 text-xs text-charcoal">
+          <Sparkles className="w-4 h-4 text-gold shrink-0" />
+          <span>
+            <strong>Mode surprise pour {partnerName} :</strong> vous pouvez réserver secrètement un
+            cadeau individuel pour {partnerName} ou participer avec un autre couple — {partnerName}{' '}
+            ne verra rien !
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-pine-soft/60 border border-pine/15 text-xs text-pine">
+          <ShieldCheck className="w-4 h-4 shrink-0" />
+          <span>
+            <strong>Mode surprise activé :</strong> les réservations sur vos cadeaux restent
+            totalement invisibles pour vous.
+            {partnerName && (
+              <>
+                {' '}
+                Cliquez sur l’onglet <strong>« Pour {partnerName} »</strong> pour lui réserver un
+                cadeau en secret.
+              </>
+            )}
+          </span>
+        </div>
+      )}
 
       {/* Onglets par destinataire (uniquement pour les foyers en couple) */}
       {currentCouple.partner_2_name && (
@@ -144,6 +246,36 @@ export const MyWishlistView: React.FC = () => {
             />
           ))}
         </div>
+      ) : isViewingPartnerSecretTab ? (
+        partnerSecretGifts.length === 0 ? (
+          <div className="card-surface p-10 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-gold-soft text-gold flex items-center justify-center mx-auto mb-3">
+              <Gift className="w-6 h-6" />
+            </div>
+            <h2 className="font-serif text-xl font-semibold text-pine">
+              {partnerName} n’a pas encore ajouté d’idées individuelles
+            </h2>
+            <p className="text-sm text-slateMuted mt-1 max-w-sm mx-auto">
+              Dès que {partnerName} ajoutera une idée dans « Pour {partnerName} », vous pourrez la
+              réserver ici en toute discrétion.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {partnerSecretGifts.map((gift) => (
+              <GiverGiftCard
+                key={gift.id}
+                gift={gift}
+                targetCouple={currentCouple}
+                busy={busyGiftId === gift.id}
+                onReserve={handleReservePartnerGift}
+                onCancelReservation={handleCancelPartnerReservation}
+                onAddComment={handleAddPartnerComment}
+                onDeleteComment={handleDeletePartnerComment}
+              />
+            ))}
+          </div>
+        )
       ) : filteredGifts.length === 0 ? (
         <div className="card-surface p-10 text-center">
           <div className="w-12 h-12 rounded-2xl bg-pine-soft text-pine flex items-center justify-center mx-auto mb-3">

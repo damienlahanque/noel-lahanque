@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { DEFAULT_FAMILY_CODE } from '../data/seedData';
-import { getCoupleDisplayName } from '../lib/format';
+import { getMemberFirstName, getPartnerFirstName } from '../lib/format';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import { wishlistService } from '../services/wishlistService';
 import type {
@@ -8,6 +8,7 @@ import type {
   CoupleSummary,
   Family,
   LoginCoupleOption,
+  MemberRole,
   ShoppingListItem,
   ToastMessage,
   UpdateProfileInput,
@@ -41,6 +42,9 @@ interface AppContextValue {
   isLoadingAuth: boolean;
   inviteCode: string;
   currentCouple: Couple | null;
+  currentMemberRole: MemberRole;
+  currentMemberName: string;
+  partnerName: string | null;
   family: Family | null;
   couples: CoupleSummary[];
   loginCouples: LoginCoupleOption[];
@@ -54,8 +58,13 @@ interface AppContextValue {
   navigate: (next: AppView) => void;
   refreshFamilyData: () => Promise<void>;
   refreshLoginCouples: () => Promise<void>;
-  activateCouple: (coupleId: string, password: string, nickname?: string) => Promise<void>;
-  loginCouple: (coupleId: string, password: string) => Promise<void>;
+  activateCouple: (
+    coupleId: string,
+    password: string,
+    memberRole: MemberRole,
+    nickname?: string
+  ) => Promise<void>;
+  loginCouple: (coupleId: string, password: string, memberRole: MemberRole) => Promise<void>;
   updateProfile: (input: UpdateProfileInput) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -71,6 +80,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
   const [currentCouple, setCurrentCouple] = useState<Couple | null>(null);
+  const [currentMemberRole, setCurrentMemberRole] = useState<MemberRole>('partner_1');
   const [family, setFamily] = useState<Family | null>(null);
   const [couples, setCouples] = useState<CoupleSummary[]>([]);
   const [loginCouples, setLoginCouples] = useState<LoginCoupleOption[]>([]);
@@ -80,6 +90,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [dataVersion, setDataVersion] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+
+  const currentMemberName = currentCouple
+    ? getMemberFirstName(currentCouple, currentMemberRole)
+    : '';
+  const partnerName = currentCouple
+    ? getPartnerFirstName(currentCouple, currentMemberRole)
+    : null;
 
   const showToast = useCallback((message: string, variant: ToastMessage['variant'] = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -105,16 +122,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentCouple]
   );
 
-  const loadFamilyDataForCouple = useCallback(async (coupleId: string) => {
-    const [familyBundle, myShopping] = await Promise.all([
-      wishlistService.getFamilyAndCouples(coupleId),
-      wishlistService.getMyShoppingList(coupleId),
-    ]);
-    setFamily(familyBundle.family);
-    setCouples(familyBundle.couples);
-    setShoppingList(myShopping);
-    setDataVersion((v) => v + 1);
-  }, []);
+  const loadFamilyDataForCouple = useCallback(
+    async (coupleId: string, memberRole: MemberRole) => {
+      const [familyBundle, myShopping] = await Promise.all([
+        wishlistService.getFamilyAndCouples(coupleId),
+        wishlistService.getMyShoppingList(coupleId, memberRole),
+      ]);
+      setFamily(familyBundle.family);
+      setCouples(familyBundle.couples);
+      setShoppingList(myShopping);
+      setDataVersion((v) => v + 1);
+    },
+    []
+  );
 
   const refreshLoginCouples = useCallback(async () => {
     try {
@@ -122,14 +142,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const list = await wishlistService.listCouplesForLogin(inviteCode);
       setLoginCouples(list);
     } catch (err) {
-      setLoginError(err instanceof Error ? err.message : 'Impossible de charger les couples.');
+      setLoginError(err instanceof Error ? err.message : 'Impossible de charger les profils.');
     }
   }, [inviteCode]);
 
   const refreshFamilyData = useCallback(async () => {
     if (!currentCouple) return;
-    await loadFamilyDataForCouple(currentCouple.id);
-  }, [currentCouple, loadFamilyDataForCouple]);
+    await loadFamilyDataForCouple(currentCouple.id, currentMemberRole);
+  }, [currentCouple, currentMemberRole, loadFamilyDataForCouple]);
 
   // Restauration automatique de session sur téléphone / ordinateur
   useEffect(() => {
@@ -142,8 +162,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (savedToken) {
           const restored = await wishlistService.restoreSession(savedToken);
           if (active && restored) {
-            setCurrentCouple(restored);
-            await loadFamilyDataForCouple(restored.id);
+            setCurrentCouple(restored.couple);
+            setCurrentMemberRole(restored.memberRole);
+            await loadFamilyDataForCouple(restored.couple.id, restored.memberRole);
             return;
           }
           localStorage.removeItem(tokenKey);
@@ -178,13 +199,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const channel = sb
         .channel('wishlist-realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'gifts' }, () => {
-          void loadFamilyDataForCouple(currentCouple.id);
+          void loadFamilyDataForCouple(currentCouple.id, currentMemberRole);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'reservations' }, () => {
-          void loadFamilyDataForCouple(currentCouple.id);
+          void loadFamilyDataForCouple(currentCouple.id, currentMemberRole);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'couples' }, () => {
-          void loadFamilyDataForCouple(currentCouple.id);
+          void loadFamilyDataForCouple(currentCouple.id, currentMemberRole);
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'gift_comments' }, () => {
           setDataVersion((v) => v + 1);
@@ -198,37 +219,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleStorage = (event: StorageEvent) => {
       if (event.key === 'noel_en_famille_db_v2') {
-        void loadFamilyDataForCouple(currentCouple.id);
+        void loadFamilyDataForCouple(currentCouple.id, currentMemberRole);
       }
     };
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [currentCouple, isLiveMode, loadFamilyDataForCouple]);
+  }, [currentCouple, currentMemberRole, isLiveMode, loadFamilyDataForCouple]);
 
   const activateCouple = useCallback(
-    async (coupleId: string, password: string, nickname?: string) => {
-      const { token, couple } = await wishlistService.activateCouplePassword(
-        coupleId,
-        password,
-        nickname
-      );
+    async (coupleId: string, password: string, memberRole: MemberRole, nickname?: string) => {
+      const { token, couple, memberRole: confirmedRole } =
+        await wishlistService.activateCouplePassword(coupleId, password, memberRole, nickname);
       localStorage.setItem(getSessionTokenKey(inviteCode), token);
       setCurrentCouple(couple);
-      await loadFamilyDataForCouple(couple.id);
+      setCurrentMemberRole(confirmedRole);
+      await loadFamilyDataForCouple(couple.id, confirmedRole);
       setView({ type: 'dashboard' });
-      showToast(`Bienvenue ${getCoupleDisplayName(couple)} ! Mot de passe enregistré.`);
+      showToast(
+        `Bienvenue ${getMemberFirstName(couple, confirmedRole)} ! Votre mot de passe personnel est enregistré.`
+      );
     },
     [inviteCode, loadFamilyDataForCouple, showToast]
   );
 
   const loginCouple = useCallback(
-    async (coupleId: string, password: string) => {
-      const { token, couple } = await wishlistService.loginCoupleWithPassword(coupleId, password);
+    async (coupleId: string, password: string, memberRole: MemberRole) => {
+      const { token, couple, memberRole: confirmedRole } =
+        await wishlistService.loginCoupleWithPassword(coupleId, password, memberRole);
       localStorage.setItem(getSessionTokenKey(inviteCode), token);
       setCurrentCouple(couple);
-      await loadFamilyDataForCouple(couple.id);
+      setCurrentMemberRole(confirmedRole);
+      await loadFamilyDataForCouple(couple.id, confirmedRole);
       setView({ type: 'dashboard' });
-      showToast(`Bon retour ${getCoupleDisplayName(couple)} !`);
+      showToast(`Bon retour ${getMemberFirstName(couple, confirmedRole)} !`);
     },
     [inviteCode, loadFamilyDataForCouple, showToast]
   );
@@ -238,25 +261,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!currentCouple) return;
       const updated = await wishlistService.updateCoupleProfile(currentCouple.id, input);
       setCurrentCouple(updated);
-      await loadFamilyDataForCouple(updated.id);
+      await loadFamilyDataForCouple(updated.id, currentMemberRole);
       showToast('Profil mis à jour !');
     },
-    [currentCouple, loadFamilyDataForCouple, showToast]
+    [currentCouple, currentMemberRole, loadFamilyDataForCouple, showToast]
   );
 
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string) => {
       if (!currentCouple) return;
-      await wishlistService.changeCouplePassword(currentCouple.id, currentPassword, newPassword);
-      showToast('Mot de passe du couple mis à jour !');
+      await wishlistService.changeCouplePassword(
+        currentCouple.id,
+        currentMemberRole,
+        currentPassword,
+        newPassword
+      );
+      showToast('Votre mot de passe a été mis à jour !');
     },
-    [currentCouple, showToast]
+    [currentCouple, currentMemberRole, showToast]
   );
 
   const logout = useCallback(async () => {
     await wishlistService.logoutSession();
     localStorage.removeItem(getSessionTokenKey(inviteCode));
     setCurrentCouple(null);
+    setCurrentMemberRole('partner_1');
     setFamily(null);
     setCouples([]);
     setShoppingList([]);
@@ -272,6 +301,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isLoadingAuth,
         inviteCode,
         currentCouple,
+        currentMemberRole,
+        currentMemberName,
+        partnerName,
         family,
         couples,
         loginCouples,

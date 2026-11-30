@@ -11,10 +11,11 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  User,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
-import type { LoginCoupleOption } from '../../types/database';
+import { getCoupleDisplayName, getCoupleInitials, getMemberFirstName } from '../../lib/format';
+import type { LoginCoupleOption, MemberRole } from '../../types/database';
 
 export const AuthScreen: React.FC = () => {
   const {
@@ -27,6 +28,7 @@ export const AuthScreen: React.FC = () => {
   } = useApp();
 
   const [selectedCouple, setSelectedCouple] = useState<LoginCoupleOption | null>(null);
+  const [selectedRole, setSelectedRole] = useState<MemberRole | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [nickname, setNickname] = useState('');
@@ -37,10 +39,21 @@ export const AuthScreen: React.FC = () => {
   const familyName = loginCouples[0]?.family_name ?? 'Noël en Famille';
   const isIndividualFamily =
     loginCouples.length > 0 && loginCouples.every((c) => !c.partner_2_name);
+
   const isSoloSelected = Boolean(selectedCouple && !selectedCouple.partner_2_name);
+  const activeRoleHasPassword =
+    selectedCouple && selectedRole
+      ? selectedRole === 'partner_1'
+        ? selectedCouple.partner_1_has_password
+        : selectedCouple.partner_2_has_password
+      : false;
+  const activeMemberName =
+    selectedCouple && selectedRole ? getMemberFirstName(selectedCouple, selectedRole) : '';
 
   const handleSelectCouple = (couple: LoginCoupleOption) => {
     setSelectedCouple(couple);
+    // En mode individuel (sans partenaire 2), on passe directement au mot de passe
+    setSelectedRole(couple.partner_2_name ? null : 'partner_1');
     setPassword('');
     setConfirmPassword('');
     setNickname(couple.nickname ?? '');
@@ -48,12 +61,20 @@ export const AuthScreen: React.FC = () => {
     setError(null);
   };
 
+  const handleSelectRole = (role: MemberRole) => {
+    setSelectedRole(role);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCouple) return;
+    if (!selectedCouple || !selectedRole) return;
     setError(null);
 
-    if (!selectedCouple.has_password) {
+    if (!activeRoleHasPassword) {
       if (password.trim().length < 4) {
         setError('Choisissez un mot de passe d’au moins 4 caractères.');
         return;
@@ -66,10 +87,10 @@ export const AuthScreen: React.FC = () => {
 
     setSubmitting(true);
     try {
-      if (selectedCouple.has_password) {
-        await loginCouple(selectedCouple.id, password);
+      if (activeRoleHasPassword) {
+        await loginCouple(selectedCouple.id, password, selectedRole);
       } else {
-        await activateCouple(selectedCouple.id, password, nickname);
+        await activateCouple(selectedCouple.id, password, selectedRole, nickname);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue.');
@@ -95,12 +116,12 @@ export const AuthScreen: React.FC = () => {
           <p className="mt-1.5 text-sm text-slateMuted max-w-sm mx-auto leading-relaxed">
             {isIndividualFamily
               ? 'Sélectionnez votre prénom pour accéder aux listes de cadeaux secrètes.'
-              : 'Sélectionnez votre couple pour accéder à vos listes de cadeaux secrètes.'}
+              : 'Sélectionnez votre couple puis votre prénom pour accéder aux listes secrètes.'}
           </p>
         </div>
 
-        {/* Étape 1 : Choix du couple */}
-        {!selectedCouple ? (
+        {/* Étape 1 : Choix du couple / membre */}
+        {!selectedCouple && (
           <div className="card-surface p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2 mb-4">
               <div className="flex items-center gap-2">
@@ -128,13 +149,17 @@ export const AuthScreen: React.FC = () => {
               </div>
             ) : loginCouples.length === 0 ? (
               <div className="p-6 text-center text-sm text-slateMuted">
-                Aucun couple trouvé pour ce foyer.
+                Aucun profil trouvé pour ce foyer.
               </div>
             ) : (
               <div className="space-y-2.5">
                 {loginCouples.map((couple) => {
                   const displayName = getCoupleDisplayName(couple);
                   const hasNickname = Boolean(couple.nickname?.trim());
+                  const allActivated = couple.partner_2_name
+                    ? couple.partner_1_has_password && couple.partner_2_has_password
+                    : couple.partner_1_has_password;
+
                   return (
                     <button
                       key={couple.id}
@@ -159,15 +184,17 @@ export const AuthScreen: React.FC = () => {
                           </p>
                         )}
                         <div className="mt-1">
-                          {couple.has_password ? (
+                          {allActivated ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slateMuted">
                               <Lock className="w-3 h-3 text-pine" />
-                              Mot de passe configuré
+                              Protégé par mot de passe
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gold">
                               <KeyRound className="w-3 h-3" />
-                              Première connexion · À activer
+                              {couple.partner_2_name && couple.has_password
+                                ? '1 partenaire activé · 1 à activer'
+                                : 'Première connexion · À activer'}
                             </span>
                           )}
                         </div>
@@ -187,8 +214,10 @@ export const AuthScreen: React.FC = () => {
               </span>
             </div>
           </div>
-        ) : (
-          /* Étape 2 : Activation (1re fois) ou Connexion par mot de passe */
+        )}
+
+        {/* Étape 2 (Couples uniquement) : Qui tient le téléphone ? */}
+        {selectedCouple && selectedCouple.partner_2_name && !selectedRole && (
           <div className="card-surface p-5 sm:p-6">
             <button
               type="button"
@@ -199,10 +228,10 @@ export const AuthScreen: React.FC = () => {
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slateMuted hover:text-pine mb-4 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{isSoloSelected ? 'Changer de prénom' : 'Changer de couple'}</span>
+              <span>Changer de couple</span>
             </button>
 
-            <div className="flex items-center gap-3.5 mb-5">
+            <div className="flex items-center gap-3.5 mb-4">
               <span
                 className="w-12 h-12 rounded-2xl text-white text-sm font-semibold flex items-center justify-center shrink-0 shadow-sm"
                 style={{ backgroundColor: selectedCouple.avatar_color }}
@@ -213,32 +242,118 @@ export const AuthScreen: React.FC = () => {
                 <h2 className="font-serif text-xl font-semibold text-pine truncate">
                   {getCoupleDisplayName(selectedCouple)}
                 </h2>
-                <p className="text-xs text-slateMuted">
-                  {selectedCouple.has_password
-                    ? isSoloSelected
-                      ? 'Entrez votre mot de passe'
-                      : 'Entrez le mot de passe du couple'
+                <p className="text-xs text-slateMuted">Qui utilise ce téléphone ?</p>
+              </div>
+            </div>
+
+            <div className="mb-4 p-3 rounded-xl bg-pine-soft/70 border border-pine/15 text-xs text-pine leading-relaxed">
+              Chacun dispose de son propre mot de passe : vous agissez <strong>en couple</strong>{' '}
+              pour le reste de la famille, tout en pouvant réserver secrètement des cadeaux
+              individuels pour votre partenaire !
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {(
+                [
+                  {
+                    role: 'partner_1' as const,
+                    name: selectedCouple.partner_1_name,
+                    hasPwd: selectedCouple.partner_1_has_password,
+                  },
+                  {
+                    role: 'partner_2' as const,
+                    name: selectedCouple.partner_2_name,
+                    hasPwd: selectedCouple.partner_2_has_password,
+                  },
+                ] as const
+              ).map((member) => (
+                <button
+                  key={member.role}
+                  type="button"
+                  onClick={() => handleSelectRole(member.role)}
+                  className="group p-4 rounded-2xl border border-gold/30 bg-alabaster/60 hover:bg-pine-soft/70 hover:border-pine/40 active:scale-[0.99] text-left transition-all flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-9 h-9 rounded-xl bg-white border border-gold/30 text-pine flex items-center justify-center">
+                      <User className="w-4 h-4" />
+                    </span>
+                    <ArrowRight className="w-4 h-4 text-slateMuted group-hover:text-pine group-hover:translate-x-0.5 transition-all" />
+                  </div>
+                  <div>
+                    <p className="font-serif text-lg font-semibold text-pine">{member.name}</p>
+                    <p className="text-[11px] mt-0.5 flex items-center gap-1 text-slateMuted">
+                      {member.hasPwd ? (
+                        <>
+                          <Lock className="w-3 h-3 text-pine" />
+                          Mot de passe créé
+                        </>
+                      ) : (
+                        <span className="text-gold font-semibold inline-flex items-center gap-1">
+                          <KeyRound className="w-3 h-3" />À activer
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Étape 3 : Activation ou Connexion par mot de passe personnel */}
+        {selectedCouple && selectedRole && (
+          <div className="card-surface p-5 sm:p-6">
+            <button
+              type="button"
+              onClick={() => {
+                if (isSoloSelected) {
+                  setSelectedCouple(null);
+                  setSelectedRole(null);
+                } else {
+                  setSelectedRole(null);
+                }
+                setError(null);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slateMuted hover:text-pine mb-4 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{isSoloSelected ? 'Changer de prénom' : 'Changer de partenaire'}</span>
+            </button>
+
+            <div className="flex items-center gap-3.5 mb-5">
+              <span
+                className="w-12 h-12 rounded-2xl text-white text-sm font-semibold flex items-center justify-center shrink-0 shadow-sm"
+                style={{ backgroundColor: selectedCouple.avatar_color }}
+              >
+                {activeMemberName.charAt(0).toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-serif text-xl font-semibold text-pine truncate">
+                  {activeMemberName}
+                </h2>
+                <p className="text-xs text-slateMuted truncate">
+                  {!isSoloSelected ? `${getCoupleDisplayName(selectedCouple)} · ` : ''}
+                  {activeRoleHasPassword
+                    ? 'Entrez votre mot de passe'
                     : 'Première connexion · Créez votre mot de passe'}
                 </p>
               </div>
             </div>
 
-            {!selectedCouple.has_password ? (
+            {!activeRoleHasPassword ? (
               <div className="mb-4 p-3 rounded-xl bg-pine-soft/70 border border-pine/15 text-xs text-pine leading-relaxed">
                 {isSoloSelected
-                  ? 'Choisissez un mot de passe simple pour protéger votre liste. Personne d’autre ne pourra se connecter sur votre profil.'
-                  : 'Choisissez un mot de passe simple et partagez-le avec votre partenaire pour qu’il ou elle puisse se connecter depuis son téléphone (personne d’autre ne pourra tricher !).'}
+                  ? 'Choisissez un mot de passe personnel (min. 4 caractères) pour protéger votre liste.'
+                  : 'Choisissez votre mot de passe personnel (gardez-le secret !). Votre partenaire choisira le sien sur son téléphone pour garder vos cadeaux mutuels 100 % secrets.'}
               </div>
             ) : (
               <div className="mb-4 p-3 rounded-xl bg-gold-soft/80 border border-gold/30 text-xs text-charcoal/85 leading-relaxed">
-                {isSoloSelected
-                  ? 'Ce profil est déjà protégé par votre mot de passe personnel.'
-                  : 'Votre partenaire a déjà activé ce foyer. Demandez-lui le mot de passe du couple pour vous connecter sur cet appareil.'}
+                Saisissez votre mot de passe personnel pour retrouver vos listes sur cet appareil.
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {!selectedCouple.has_password && (
+              {!activeRoleHasPassword && !selectedCouple.nickname && (
                 <div>
                   <label className="block text-xs font-medium text-charcoal mb-1.5">
                     {isSoloSelected ? 'Surnom' : 'Surnom du couple'}{' '}
@@ -260,13 +375,9 @@ export const AuthScreen: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-medium text-charcoal mb-1.5">
-                  {selectedCouple.has_password
-                    ? isSoloSelected
-                      ? 'Votre mot de passe'
-                      : 'Mot de passe du couple'
-                    : isSoloSelected
-                      ? 'Créer votre mot de passe (min. 4 caractères)'
-                      : 'Créer le mot de passe du couple (min. 4 caractères)'}
+                  {activeRoleHasPassword
+                    ? 'Votre mot de passe'
+                    : 'Créer votre mot de passe personnel (min. 4 caractères)'}
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slateMuted absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -274,7 +385,7 @@ export const AuthScreen: React.FC = () => {
                     type={showPassword ? 'text' : 'password'}
                     required
                     autoFocus
-                    minLength={selectedCouple.has_password ? 1 : 4}
+                    minLength={activeRoleHasPassword ? 1 : 4}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
@@ -291,7 +402,7 @@ export const AuthScreen: React.FC = () => {
                 </div>
               </div>
 
-              {!selectedCouple.has_password && (
+              {!activeRoleHasPassword && (
                 <div>
                   <label className="block text-xs font-medium text-charcoal mb-1.5">
                     Confirmer le mot de passe
@@ -325,7 +436,7 @@ export const AuthScreen: React.FC = () => {
                 <span>
                   {submitting
                     ? 'Connexion...'
-                    : selectedCouple.has_password
+                    : activeRoleHasPassword
                       ? 'Se connecter'
                       : 'Activer et accéder aux listes'}
                 </span>

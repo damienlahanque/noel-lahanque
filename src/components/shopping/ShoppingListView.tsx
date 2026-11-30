@@ -8,6 +8,7 @@ import {
   Gift,
   Sparkles,
   Users,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { wishlistService } from '../../services/wishlistService';
@@ -21,7 +22,9 @@ import {
 import type { Couple, ShoppingListItem } from '../../types/database';
 
 interface CoupleGroup {
+  key: string;
   couple: Couple;
+  isPartnerSecret: boolean;
   items: ShoppingListItem[];
   subtotal: number;
 }
@@ -31,26 +34,39 @@ function getEffectiveItemCost(item: ShoppingListItem): number {
 }
 
 export const ShoppingListView: React.FC = () => {
-  const { currentCouple, shoppingList, navigate, refreshFamilyData, showToast } = useApp();
+  const {
+    currentCouple,
+    currentMemberName,
+    partnerName,
+    shoppingList,
+    navigate,
+    refreshFamilyData,
+    showToast,
+  } = useApp();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const groupedByCouple = useMemo<CoupleGroup[]>(() => {
     const map = new Map<string, CoupleGroup>();
     for (const item of shoppingList) {
       const cost = getEffectiveItemCost(item);
-      const existing = map.get(item.recipient_couple.id);
+      const groupKey = item.is_partner_secret ? 'partner_secret' : item.recipient_couple.id;
+      const existing = map.get(groupKey);
       if (existing) {
         existing.items.push(item);
         existing.subtotal += cost;
       } else {
-        map.set(item.recipient_couple.id, {
+        map.set(groupKey, {
+          key: groupKey,
           couple: item.recipient_couple,
+          isPartnerSecret: item.is_partner_secret,
           items: [item],
           subtotal: cost,
         });
       }
     }
-    return Array.from(map.values());
+    return Array.from(map.values()).sort((a, b) =>
+      a.isPartnerSecret === b.isPartnerSecret ? 0 : a.isPartnerSecret ? -1 : 1
+    );
   }, [shoppingList]);
 
   const totalBudget = useMemo(
@@ -195,28 +211,51 @@ export const ShoppingListView: React.FC = () => {
       ) : (
         <div className="space-y-5">
           {groupedByCouple.map((group) => (
-            <section key={group.couple.id} className="card-surface overflow-hidden">
+            <section
+              key={group.key}
+              className={`card-surface overflow-hidden ${
+                group.isPartnerSecret ? 'border-berry/30' : ''
+              }`}
+            >
               {/* En-tête du groupe couple */}
-              <div className="px-4 sm:px-5 py-4 bg-alabaster/70 border-b border-gold/20 flex items-center justify-between gap-3">
+              <div
+                className={`px-4 sm:px-5 py-4 border-b border-gold/20 flex items-center justify-between gap-3 ${
+                  group.isPartnerSecret ? 'bg-berry-soft/60' : 'bg-alabaster/70'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={() =>
-                    navigate({ type: 'couple-wishlist', coupleId: group.couple.id })
+                    group.isPartnerSecret
+                      ? navigate({ type: 'my-wishlist' })
+                      : navigate({ type: 'couple-wishlist', coupleId: group.couple.id })
                   }
                   className="flex items-center gap-3 text-left group min-w-0"
                 >
                   <span
                     className="w-9 h-9 rounded-xl text-white text-xs font-semibold flex items-center justify-center shrink-0"
-                    style={{ backgroundColor: group.couple.avatar_color }}
+                    style={{
+                      backgroundColor: group.isPartnerSecret
+                        ? '#9B2226'
+                        : group.couple.avatar_color,
+                    }}
                   >
-                    {getCoupleInitials(group.couple)}
+                    {group.isPartnerSecret ? (
+                      <Lock className="w-4 h-4" />
+                    ) : (
+                      getCoupleInitials(group.couple)
+                    )}
                   </span>
                   <div className="min-w-0">
                     <h2 className="font-serif text-lg font-semibold text-pine group-hover:underline truncate">
-                      {getCoupleDisplayName(group.couple)}
+                      {group.isPartnerSecret
+                        ? `Mes cadeaux secrets pour ${partnerName}`
+                        : getCoupleDisplayName(group.couple)}
                     </h2>
                     <p className="text-xs text-slateMuted">
-                      {group.items.length} {group.items.length > 1 ? 'cadeaux' : 'cadeau'}
+                      {group.isPartnerSecret
+                        ? `Visible uniquement par ${currentMemberName} · invisible pour ${partnerName}`
+                        : `${group.items.length} ${group.items.length > 1 ? 'cadeaux' : 'cadeau'}`}
                     </p>
                   </div>
                 </button>

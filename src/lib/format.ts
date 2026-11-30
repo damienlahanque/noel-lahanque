@@ -1,4 +1,4 @@
-import type { Couple, LoginCoupleOption, RecipientType } from '../types/database';
+import type { Couple, LoginCoupleOption, MemberRole, RecipientType } from '../types/database';
 
 /**
  * Formate un prix en euros selon les conventions françaises (ex: "89 €" ou "54,90 €").
@@ -62,6 +62,30 @@ export function getRecipientLabel(couple: Couple, type: RecipientType): string {
         ? `Pour ${couple.partner_2_name}`
         : `Pour ${couple.partner_1_name}`;
   }
+}
+
+/**
+ * Retourne le prénom du membre connecté dans un couple.
+ */
+export function getMemberFirstName(
+  couple: Pick<Couple | LoginCoupleOption, 'partner_1_name' | 'partner_2_name'>,
+  role: MemberRole
+): string {
+  if (role === 'partner_2' && couple.partner_2_name) {
+    return couple.partner_2_name;
+  }
+  return couple.partner_1_name;
+}
+
+/**
+ * Retourne le prénom de l'autre partenaire (ou null si profil individuel).
+ */
+export function getPartnerFirstName(
+  couple: Pick<Couple | LoginCoupleOption, 'partner_1_name' | 'partner_2_name'>,
+  role: MemberRole
+): string | null {
+  if (!couple.partner_2_name) return null;
+  return role === 'partner_1' ? couple.partner_2_name : couple.partner_1_name;
 }
 
 /**

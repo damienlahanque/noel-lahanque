@@ -26,7 +26,7 @@ function getChristmasCountdownLabel(): string {
 }
 
 export const FamilyDashboard: React.FC = () => {
-  const { currentCouple, family, couples, shoppingList, navigate } = useApp();
+  const { currentCouple, currentMemberName, family, couples, shoppingList, navigate } = useApp();
 
   const countdownLabel = useMemo(() => getChristmasCountdownLabel(), []);
 
@@ -54,7 +54,7 @@ export const FamilyDashboard: React.FC = () => {
             <span>{family?.name ?? 'Espace familial'}</span>
           </div>
           <h1 className="font-serif text-2xl sm:text-4xl font-semibold text-pine tracking-tight">
-            Bonjour {getCoupleDisplayName(currentCouple)}
+            Bonjour {currentCouple.partner_2_name ? currentMemberName : getCoupleDisplayName(currentCouple)}
           </h1>
           <p className="mt-1 sm:mt-1.5 text-sm text-slateMuted">
             Consultez les listes de vos proches et préparez vos cadeaux en toute sérénité.

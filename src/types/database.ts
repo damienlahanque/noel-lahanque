@@ -1,4 +1,5 @@
 export type RecipientType = 'couple' | 'partner_1' | 'partner_2';
+export type MemberRole = 'partner_1' | 'partner_2';
 
 export interface Family {
   id: string;
@@ -29,6 +30,8 @@ export interface LoginCoupleOption {
   partner_2_name: string | null;
   avatar_color: string;
   has_password: boolean;
+  partner_1_has_password: boolean;
+  partner_2_has_password: boolean;
 }
 
 export interface CoupleSummary extends Couple {
@@ -91,6 +94,7 @@ export interface ShoppingListItem {
   gift_id: string;
   is_purchased: boolean;
   is_group_gift: boolean;
+  is_partner_secret: boolean;
   contribution_amount: number | null;
   co_givers: string[];
   reserved_at: string;
