@@ -1,0 +1,62 @@
+import type { Couple, RecipientType } from '../types/database';
+
+/**
+ * Formate un prix en euros selon les conventions françaises (ex: "89 €" ou "54,90 €").
+ */
+export function formatPrice(price: number | null | undefined): string | null {
+  if (price === null || price === undefined || Number.isNaN(price)) return null;
+  const isWhole = Math.abs(price - Math.round(price)) < 0.001;
+  return new Intl.NumberFormat('fr-FR', {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: isWhole ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(price);
+}
+
+/**
+ * Extrait un nom de domaine lisible depuis une URL externe.
+ */
+export function extractDomain(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const normalized = url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`;
+    const parsed = new URL(normalized);
+    return parsed.hostname.replace(/^www\./, '');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normalise une URL saisie par l'utilisateur.
+ */
+export function normalizeUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+/**
+ * Retourne le libellé français d'une catégorie destinataire pour un couple donné.
+ */
+export function getRecipientLabel(couple: Couple, type: RecipientType): string {
+  switch (type) {
+    case 'couple':
+      return couple.partner_2_name ? 'Pour le Couple' : 'Pour la Maison';
+    case 'partner_1':
+      return `Pour ${couple.partner_1_name}`;
+    case 'partner_2':
+      return couple.partner_2_name ? `Pour ${couple.partner_2_name}` : `Pour ${couple.partner_1_name}`;
+  }
+}
+
+/**
+ * Retourne les initiales d'un couple pour son médaillon avatar.
+ */
+export function getCoupleInitials(couple: Couple): string {
+  const first = couple.partner_1_name.trim().charAt(0).toUpperCase();
+  const second = couple.partner_2_name?.trim().charAt(0).toUpperCase();
+  return second ? `${first}&${second}` : first;
+}
