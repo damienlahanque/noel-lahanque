@@ -2,6 +2,7 @@ import {
   DEFAULT_FAMILY_CODE,
   INITIAL_SEED_DATA,
   type LocalDatabaseState,
+  type RawComment,
   type RawReservation,
 } from '../data/seedData';
 import { getCoupleDisplayName, normalizeUrl } from '../lib/format';
@@ -14,8 +15,11 @@ import type {
   Couple,
   CoupleSummary,
   Family,
+  GiftComment,
   GiftFormInput,
+  GiftReservationInfo,
   GiverGiftDTO,
+  LinkPreviewResult,
   LoginCoupleOption,
   OwnerGiftDTO,
   ShoppingListItem,
@@ -52,6 +56,7 @@ function readLocalDb(): LocalDatabaseState {
     }
     const parsed = JSON.parse(raw) as LocalDatabaseState;
     if (!parsed.credentials) parsed.credentials = {};
+    if (!parsed.comments) parsed.comments = [];
     return parsed;
   } catch {
     return structuredClone(INITIAL_SEED_DATA);
@@ -62,14 +67,15 @@ function writeLocalDb(state: LocalDatabaseState): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
-function sanitizeOwnerGift(gift: OwnerGiftDTO): OwnerGiftDTO {
+function sanitizeOwnerGift(gift: Partial<OwnerGiftDTO> & Pick<OwnerGiftDTO, 'id' | 'couple_id' | 'recipient_type' | 'title' | 'created_at'>): OwnerGiftDTO {
   return {
     id: gift.id,
     couple_id: gift.couple_id,
     recipient_type: gift.recipient_type,
     title: gift.title,
-    description: gift.description,
-    url: gift.url,
+    description: gift.description ?? null,
+    url: gift.url ?? null,
+    image_url: gift.image_url ?? null,
     price: gift.price !== null && gift.price !== undefined ? Number(gift.price) : null,
     is_favorite: Boolean(gift.is_favorite),
     created_at: gift.created_at,
@@ -89,8 +95,23 @@ export const wishlistService = {
     return isSupabaseConfigured;
   },
 
-  resetDemoData(): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SEED_DATA));
+  // --------------------------------------------------------------------------
+  // APERÇU AUTOMATIQUE DE LIEN (NETLIFY FUNCTION)
+  // --------------------------------------------------------------------------
+
+  async fetchLinkPreview(rawUrl: string): Promise<LinkPreviewResult | null> {
+    const normalized = normalizeUrl(rawUrl);
+    if (!normalized) return null;
+
+    try {
+      const res = await fetch(
+        `/.netlify/functions/link-preview?url=${encodeURIComponent(normalized)}`
+      );
+      if (!res.ok) return null;
+      return (await res.json()) as LinkPreviewResult;
+    } catch {
+      return null;
+    }
   },
 
   // --------------------------------------------------------------------------
@@ -204,6 +225,37 @@ export const wishlistService = {
     return { token: `local:${coupleId}`, couple };
   },
 
+  async changeCouplePassword(
+    coupleId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    if (newPassword.trim().length < 4) {
+      throw new Error('Le nouveau mot de passe doit contenir au moins 4 caractères.');
+    }
+
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb.rpc('change_couple_password', {
+        p_current_password: currentPassword.trim(),
+        p_new_password: newPassword.trim(),
+      });
+      if (error) {
+        throw new Error(error.message || 'Impossible de modifier le mot de passe.');
+      }
+      return;
+    }
+
+    const db = readLocalDb();
+    const storedHash = db.credentials[coupleId];
+    const currentHash = await hashLocalPassword(coupleId, currentPassword.trim());
+    if (!storedHash || storedHash !== currentHash) {
+      throw new Error('Le mot de passe actuel est incorrect.');
+    }
+    db.credentials[coupleId] = await hashLocalPassword(coupleId, newPassword.trim());
+    writeLocalDb(db);
+  },
+
   async restoreSession(token: string): Promise<Couple | null> {
     const sb = getSupabaseClient();
     if (sb) {
@@ -311,7 +363,7 @@ export const wishlistService = {
   },
 
   // --------------------------------------------------------------------------
-  // VUE PROPRIÉTAIRE (ANTI-SPOILER STRICT : ZÉRO DONNÉE DE RÉSERVATION)
+  // VUE PROPRIÉTAIRE (ANTI-SPOILER STRICT : ZÉRO RÉSERVATION NI COMMENTAIRE)
   // --------------------------------------------------------------------------
 
   async getOwnerWishlist(ownerCoupleId: string): Promise<OwnerGiftDTO[]> {
@@ -319,7 +371,7 @@ export const wishlistService = {
     if (sb) {
       const { data, error } = await sb
         .from('gifts')
-        .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
+        .select('id, couple_id, recipient_type, title, description, url, image_url, price, is_favorite, created_at')
         .eq('couple_id', ownerCoupleId)
         .order('is_favorite', { ascending: false })
         .order('created_at', { ascending: false });
@@ -345,6 +397,7 @@ export const wishlistService = {
       title: input.title.trim(),
       description: input.description.trim() || null,
       url: normalizeUrl(input.url),
+      image_url: normalizeUrl(input.image_url),
       price: parsePriceInput(input.price),
       is_favorite: input.is_favorite,
     };
@@ -354,7 +407,7 @@ export const wishlistService = {
       const { data, error } = await sb
         .from('gifts')
         .insert(payload)
-        .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
+        .select('id, couple_id, recipient_type, title, description, url, image_url, price, is_favorite, created_at')
         .single();
 
       if (error || !data) throw new Error("Impossible d'ajouter ce cadeau.");
@@ -378,6 +431,7 @@ export const wishlistService = {
       title: input.title.trim(),
       description: input.description.trim() || null,
       url: normalizeUrl(input.url),
+      image_url: normalizeUrl(input.image_url),
       price: parsePriceInput(input.price),
       is_favorite: input.is_favorite,
     };
@@ -389,7 +443,7 @@ export const wishlistService = {
         .update(patch)
         .eq('id', giftId)
         .eq('couple_id', ownerCoupleId)
-        .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
+        .select('id, couple_id, recipient_type, title, description, url, image_url, price, is_favorite, created_at')
         .single();
 
       if (error || !data) throw new Error('Impossible de modifier ce cadeau.');
@@ -439,11 +493,12 @@ export const wishlistService = {
     const db = readLocalDb();
     db.gifts = db.gifts.filter((g) => !(g.id === giftId && g.couple_id === ownerCoupleId));
     db.reservations = db.reservations.filter((r) => r.gift_id !== giftId);
+    db.comments = db.comments.filter((c) => c.gift_id !== giftId);
     writeLocalDb(db);
   },
 
   // --------------------------------------------------------------------------
-  // VUE OFFREUR (TRANSPARENCE POUR LES AUTRES COUPLES)
+  // VUE OFFREUR (RÉSERVATIONS SOLO / GROUPE + COMMENTAIRES SECRETS)
   // --------------------------------------------------------------------------
 
   async getOtherCoupleWishlist(targetCoupleId: string, viewerCoupleId: string): Promise<GiverGiftDTO[]> {
@@ -453,54 +508,81 @@ export const wishlistService = {
 
     const sb = getSupabaseClient();
     if (sb) {
-      const [giftsRes, reservationsRes, couplesRes] = await Promise.all([
+      const [giftsRes, reservationsRes, commentsRes, couplesRes] = await Promise.all([
         sb
           .from('gifts')
-          .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
+          .select('id, couple_id, recipient_type, title, description, url, image_url, price, is_favorite, created_at')
           .eq('couple_id', targetCoupleId)
           .order('is_favorite', { ascending: false })
           .order('created_at', { ascending: false }),
         sb
           .from('reservations')
-          .select('id, gift_id, reserved_by_couple_id, is_purchased, created_at'),
-        sb.from('couples').select('id, couple_name, nickname'),
+          .select('id, gift_id, reserved_by_couple_id, is_purchased, is_group_gift, contribution_amount, created_at')
+          .order('created_at', { ascending: true }),
+        sb
+          .from('gift_comments')
+          .select('id, gift_id, author_couple_id, content, created_at')
+          .order('created_at', { ascending: true }),
+        sb.from('couples').select('id, couple_name, nickname, avatar_color'),
       ]);
 
       if (giftsRes.error) throw new Error('Impossible de charger cette liste.');
 
-      const coupleNameById = new Map<string, string>();
-      for (const c of (couplesRes.data ?? []) as Array<Pick<Couple, 'id' | 'couple_name' | 'nickname'>>) {
-        coupleNameById.set(c.id, getCoupleDisplayName(c));
+      const coupleById = new Map<string, Pick<Couple, 'id' | 'couple_name' | 'nickname' | 'avatar_color'>>();
+      for (const c of (couplesRes.data ?? []) as Array<Pick<Couple, 'id' | 'couple_name' | 'nickname' | 'avatar_color'>>) {
+        coupleById.set(c.id, c);
       }
 
-      const reservationByGift = new Map<string, RawReservation>();
+      const reservationsByGift = new Map<string, GiftReservationInfo[]>();
       for (const r of (reservationsRes.data ?? []) as RawReservation[]) {
-        reservationByGift.set(r.gift_id, r);
+        const c = coupleById.get(r.reserved_by_couple_id);
+        const list = reservationsByGift.get(r.gift_id) ?? [];
+        list.push({
+          id: r.id,
+          gift_id: r.gift_id,
+          reserved_by_couple_id: r.reserved_by_couple_id,
+          reserved_by_couple_name: c ? getCoupleDisplayName(c) : 'Un autre couple',
+          is_reserved_by_me: r.reserved_by_couple_id === viewerCoupleId,
+          is_purchased: r.is_purchased,
+          is_group_gift: Boolean(r.is_group_gift),
+          contribution_amount:
+            r.contribution_amount !== null && r.contribution_amount !== undefined
+              ? Number(r.contribution_amount)
+              : null,
+          created_at: r.created_at,
+        });
+        reservationsByGift.set(r.gift_id, list);
+      }
+
+      const commentsByGift = new Map<string, GiftComment[]>();
+      for (const cm of (commentsRes.data ?? []) as RawComment[]) {
+        const c = coupleById.get(cm.author_couple_id);
+        const list = commentsByGift.get(cm.gift_id) ?? [];
+        list.push({
+          id: cm.id,
+          gift_id: cm.gift_id,
+          author_couple_id: cm.author_couple_id,
+          author_couple_name: c ? getCoupleDisplayName(c) : 'Un autre couple',
+          author_avatar_color: c?.avatar_color ?? '#1B4332',
+          is_mine: cm.author_couple_id === viewerCoupleId,
+          content: cm.content,
+          created_at: cm.created_at,
+        });
+        commentsByGift.set(cm.gift_id, list);
       }
 
       return (giftsRes.data ?? []).map((rawGift) => {
         const gift = sanitizeOwnerGift(rawGift as OwnerGiftDTO);
-        const res = reservationByGift.get(gift.id);
         return {
           ...gift,
-          reservation: res
-            ? {
-                id: res.id,
-                gift_id: res.gift_id,
-                reserved_by_couple_id: res.reserved_by_couple_id,
-                reserved_by_couple_name: coupleNameById.get(res.reserved_by_couple_id) ?? 'Un autre couple',
-                is_reserved_by_me: res.reserved_by_couple_id === viewerCoupleId,
-                is_purchased: res.is_purchased,
-                created_at: res.created_at,
-              }
-            : null,
+          reservations: reservationsByGift.get(gift.id) ?? [],
+          comments: commentsByGift.get(gift.id) ?? [],
         };
       });
     }
 
     const db = readLocalDb();
-    const coupleNameById = new Map(db.couples.map((c) => [c.id, getCoupleDisplayName(c)]));
-    const reservationByGift = new Map(db.reservations.map((r) => [r.gift_id, r]));
+    const coupleById = new Map(db.couples.map((c) => [c.id, c]));
 
     return db.gifts
       .filter((g) => g.couple_id === targetCoupleId)
@@ -510,42 +592,71 @@ export const wishlistService = {
       })
       .map((rawGift) => {
         const gift = sanitizeOwnerGift(rawGift);
-        const res = reservationByGift.get(gift.id);
-        return {
-          ...gift,
-          reservation: res
-            ? {
-                id: res.id,
-                gift_id: res.gift_id,
-                reserved_by_couple_id: res.reserved_by_couple_id,
-                reserved_by_couple_name: coupleNameById.get(res.reserved_by_couple_id) ?? 'Un autre couple',
-                is_reserved_by_me: res.reserved_by_couple_id === viewerCoupleId,
-                is_purchased: res.is_purchased,
-                created_at: res.created_at,
-              }
-            : null,
-        };
+        const reservations: GiftReservationInfo[] = db.reservations
+          .filter((r) => r.gift_id === gift.id)
+          .map((r) => {
+            const c = coupleById.get(r.reserved_by_couple_id);
+            return {
+              id: r.id,
+              gift_id: r.gift_id,
+              reserved_by_couple_id: r.reserved_by_couple_id,
+              reserved_by_couple_name: c ? getCoupleDisplayName(c) : 'Un autre couple',
+              is_reserved_by_me: r.reserved_by_couple_id === viewerCoupleId,
+              is_purchased: r.is_purchased,
+              is_group_gift: Boolean(r.is_group_gift),
+              contribution_amount: r.contribution_amount ?? null,
+              created_at: r.created_at,
+            };
+          });
+
+        const comments: GiftComment[] = db.comments
+          .filter((cm) => cm.gift_id === gift.id)
+          .map((cm) => {
+            const c = coupleById.get(cm.author_couple_id);
+            return {
+              id: cm.id,
+              gift_id: cm.gift_id,
+              author_couple_id: cm.author_couple_id,
+              author_couple_name: c ? getCoupleDisplayName(c) : 'Un autre couple',
+              author_avatar_color: c?.avatar_color ?? '#1B4332',
+              is_mine: cm.author_couple_id === viewerCoupleId,
+              content: cm.content,
+              created_at: cm.created_at,
+            };
+          });
+
+        return { ...gift, reservations, comments };
       });
   },
 
   // --------------------------------------------------------------------------
-  // RÉSERVATIONS & LISTE D'ACHATS PRIVÉE
+  // RÉSERVATIONS (EXCLUSIVES OU COMMUNES) & COMMENTAIRES SECRETS
   // --------------------------------------------------------------------------
 
-  async reserveGift(giftId: string, viewerCoupleId: string): Promise<void> {
+  async reserveGift(
+    giftId: string,
+    viewerCoupleId: string,
+    options?: { isGroupGift?: boolean; contributionAmount?: number | null }
+  ): Promise<void> {
+    const isGroupGift = Boolean(options?.isGroupGift);
+    const contributionAmount =
+      options?.contributionAmount !== undefined ? options.contributionAmount : null;
+
     const sb = getSupabaseClient();
     if (sb) {
       const { error } = await sb.from('reservations').insert({
         gift_id: giftId,
         reserved_by_couple_id: viewerCoupleId,
         is_purchased: false,
+        is_group_gift: isGroupGift,
+        contribution_amount: contributionAmount,
       });
 
       if (error) {
         if (error.code === '23505') {
-          throw new Error('Ce cadeau vient tout juste d’être réservé par un autre couple.');
+          throw new Error('Vous participez déjà à ce cadeau.');
         }
-        throw new Error('Impossible de réserver ce cadeau.');
+        throw new Error(error.message || 'Impossible de réserver ce cadeau.');
       }
       return;
     }
@@ -556,9 +667,16 @@ export const wishlistService = {
     if (gift.couple_id === viewerCoupleId) {
       throw new Error('Vous ne pouvez pas réserver un cadeau de votre propre liste.');
     }
-    const alreadyReserved = db.reservations.some((r) => r.gift_id === giftId);
-    if (alreadyReserved) {
-      throw new Error('Ce cadeau vient tout juste d’être réservé par un autre couple.');
+
+    const existing = db.reservations.filter((r) => r.gift_id === giftId);
+    if (existing.some((r) => r.reserved_by_couple_id === viewerCoupleId)) {
+      throw new Error('Vous participez déjà à ce cadeau.');
+    }
+    if (existing.some((r) => !r.is_group_gift)) {
+      throw new Error('Ce cadeau est déjà réservé en exclusivité par un autre couple.');
+    }
+    if (existing.some((r) => r.is_group_gift) && !isGroupGift) {
+      throw new Error('Ce cadeau est déjà ouvert en cadeau commun.');
     }
 
     db.reservations.push({
@@ -566,6 +684,8 @@ export const wishlistService = {
       gift_id: giftId,
       reserved_by_couple_id: viewerCoupleId,
       is_purchased: false,
+      is_group_gift: isGroupGift,
+      contribution_amount: contributionAmount,
       created_at: new Date().toISOString(),
     });
     writeLocalDb(db);
@@ -618,38 +738,104 @@ export const wishlistService = {
     }
   },
 
+  async addGiftComment(giftId: string, authorCoupleId: string, content: string): Promise<void> {
+    const clean = content.trim();
+    if (!clean) return;
+
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb.from('gift_comments').insert({
+        gift_id: giftId,
+        author_couple_id: authorCoupleId,
+        content: clean,
+      });
+      if (error) throw new Error("Impossible d'envoyer le commentaire.");
+      return;
+    }
+
+    const db = readLocalDb();
+    db.comments.push({
+      id: generateId(),
+      gift_id: giftId,
+      author_couple_id: authorCoupleId,
+      content: clean,
+      created_at: new Date().toISOString(),
+    });
+    writeLocalDb(db);
+  },
+
+  async deleteGiftComment(commentId: string, authorCoupleId: string): Promise<void> {
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb
+        .from('gift_comments')
+        .delete()
+        .eq('id', commentId)
+        .eq('author_couple_id', authorCoupleId);
+      if (error) throw new Error('Impossible de supprimer ce commentaire.');
+      return;
+    }
+
+    const db = readLocalDb();
+    db.comments = db.comments.filter(
+      (c) => !(c.id === commentId && c.author_couple_id === authorCoupleId)
+    );
+    writeLocalDb(db);
+  },
+
   async getMyShoppingList(viewerCoupleId: string): Promise<ShoppingListItem[]> {
     const sb = getSupabaseClient();
     if (sb) {
-      const [reservationsRes, giftsRes, couplesRes] = await Promise.all([
+      const [allReservationsRes, giftsRes, couplesRes] = await Promise.all([
         sb
           .from('reservations')
-          .select('id, gift_id, reserved_by_couple_id, is_purchased, created_at')
-          .eq('reserved_by_couple_id', viewerCoupleId)
+          .select('id, gift_id, reserved_by_couple_id, is_purchased, is_group_gift, contribution_amount, created_at')
           .order('created_at', { ascending: false }),
         sb
           .from('gifts')
-          .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at'),
+          .select('id, couple_id, recipient_type, title, description, url, image_url, price, is_favorite, created_at'),
         sb.from('couples').select('*'),
       ]);
 
-      if (reservationsRes.error) throw new Error('Impossible de charger vos réservations.');
+      if (allReservationsRes.error) throw new Error('Impossible de charger vos réservations.');
 
+      const allRes = (allReservationsRes.data ?? []) as RawReservation[];
       const giftsById = new Map(
         (giftsRes.data ?? []).map((g) => [g.id, sanitizeOwnerGift(g as OwnerGiftDTO)])
       );
       const couplesById = new Map((couplesRes.data ?? []).map((c) => [c.id, c as Couple]));
 
+      const myRes = allRes.filter((r) => r.reserved_by_couple_id === viewerCoupleId);
+
       const items: ShoppingListItem[] = [];
-      for (const r of (reservationsRes.data ?? []) as RawReservation[]) {
+      for (const r of myRes) {
         const gift = giftsById.get(r.gift_id);
         if (!gift || gift.couple_id === viewerCoupleId) continue;
         const recipientCouple = couplesById.get(gift.couple_id);
         if (!recipientCouple) continue;
+
+        const coGivers = r.is_group_gift
+          ? allRes
+              .filter(
+                (other) =>
+                  other.gift_id === r.gift_id && other.reserved_by_couple_id !== viewerCoupleId
+              )
+              .map((other) => {
+                const c = couplesById.get(other.reserved_by_couple_id);
+                return c ? getCoupleDisplayName(c) : 'Un autre couple';
+              })
+          : [];
+
         items.push({
           reservation_id: r.id,
           gift_id: gift.id,
           is_purchased: r.is_purchased,
+          is_group_gift: Boolean(r.is_group_gift),
+          contribution_amount:
+            r.contribution_amount !== null && r.contribution_amount !== undefined
+              ? Number(r.contribution_amount)
+              : null,
+          co_givers: coGivers,
           reserved_at: r.created_at,
           gift,
           recipient_couple: recipientCouple,
@@ -670,10 +856,26 @@ export const wishlistService = {
         if (!gift || gift.couple_id === viewerCoupleId) return acc;
         const recipientCouple = couplesById.get(gift.couple_id);
         if (!recipientCouple) return acc;
+
+        const coGivers = r.is_group_gift
+          ? db.reservations
+              .filter(
+                (other) =>
+                  other.gift_id === r.gift_id && other.reserved_by_couple_id !== viewerCoupleId
+              )
+              .map((other) => {
+                const c = couplesById.get(other.reserved_by_couple_id);
+                return c ? getCoupleDisplayName(c) : 'Un autre couple';
+              })
+          : [];
+
         acc.push({
           reservation_id: r.id,
           gift_id: gift.id,
           is_purchased: r.is_purchased,
+          is_group_gift: Boolean(r.is_group_gift),
+          contribution_amount: r.contribution_amount ?? null,
+          co_givers: coGivers,
           reserved_at: r.created_at,
           gift,
           recipient_couple: recipientCouple,

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { X, Heart, Link2, Euro, Sparkles } from 'lucide-react';
+import { X, Heart, Link2, Euro, Sparkles, Wand2, Loader2, Trash2 } from 'lucide-react';
 import type { Couple, GiftFormInput, OwnerGiftDTO, RecipientType } from '../../types/database';
 import { getRecipientLabel } from '../../lib/format';
+import { wishlistService } from '../../services/wishlistService';
 
 interface GiftFormModalProps {
   isOpen: boolean;
@@ -24,8 +25,11 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [url, setUrl] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [price, setPrice] = useState('');
   const [isFavorite, setIsFavorite] = useState(false);
+  const [fetchingPreview, setFetchingPreview] = useState(false);
+  const [previewInfo, setPreviewInfo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +40,7 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
       setTitle(initialGift.title);
       setDescription(initialGift.description ?? '');
       setUrl(initialGift.url ?? '');
+      setImageUrl(initialGift.image_url ?? '');
       setPrice(initialGift.price !== null ? String(initialGift.price) : '');
       setIsFavorite(initialGift.is_favorite);
     } else {
@@ -43,9 +48,11 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
       setTitle('');
       setDescription('');
       setUrl('');
+      setImageUrl('');
       setPrice('');
       setIsFavorite(false);
     }
+    setPreviewInfo(null);
     setError(null);
   }, [isOpen, initialGift, defaultRecipient]);
 
@@ -54,6 +61,25 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
   const recipientOptions: RecipientType[] = couple.partner_2_name
     ? ['couple', 'partner_1', 'partner_2']
     : ['couple', 'partner_1'];
+
+  const handleFetchPreview = async () => {
+    if (!url.trim()) return;
+    setFetchingPreview(true);
+    setPreviewInfo(null);
+    try {
+      const preview = await wishlistService.fetchLinkPreview(url);
+      if (!preview || (!preview.title && !preview.image_url && preview.price === null)) {
+        setPreviewInfo('Aucun aperçu automatique trouvé pour ce site (vous pouvez remplir manuellement).');
+        return;
+      }
+      if (preview.title && !title.trim()) setTitle(preview.title);
+      if (preview.image_url) setImageUrl(preview.image_url);
+      if (preview.price !== null && !price.trim()) setPrice(String(preview.price));
+      setPreviewInfo('Aperçu récupéré automatiquement !');
+    } finally {
+      setFetchingPreview(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,6 +95,7 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
         title,
         description,
         url,
+        image_url: imageUrl,
         price,
         is_favorite: isFavorite,
       });
@@ -88,7 +115,7 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
       aria-labelledby="gift-modal-title"
     >
       <div className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-3xl border border-gold/30 shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col">
-        {/* Poignée visuelle mobile (bottom sheet) */}
+        {/* Poignée visuelle mobile */}
         <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-alabaster/70">
           <span className="w-10 h-1 rounded-full bg-gold/45" />
         </div>
@@ -143,43 +170,13 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
               </div>
             </div>
 
-            {/* Titre */}
+            {/* Lien boutique + Aperçu automatique */}
             <div>
               <label className="block text-xs font-medium text-charcoal mb-1.5">
-                Idée cadeau *
+                Lien boutique <span className="text-slateMuted font-normal">(optionnel)</span>
               </label>
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ex : Appareil à raclette traditionnel, Pull en laine..."
-                className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
-              />
-            </div>
-
-            {/* Notes */}
-            <div>
-              <label className="block text-xs font-medium text-charcoal mb-1.5">
-                Précisions{' '}
-                <span className="text-slateMuted font-normal">(taille, couleur, édition...)</span>
-              </label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ex : Taille M, couleur vert sapin ou crème."
-                className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine resize-none"
-              />
-            </div>
-
-            {/* URL & Prix */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-charcoal mb-1.5">
-                  Lien boutique <span className="text-slateMuted font-normal">(optionnel)</span>
-                </label>
-                <div className="relative">
+              <div className="flex items-stretch gap-2">
+                <div className="relative flex-1 min-w-0">
                   <Link2 className="w-4 h-4 text-slateMuted absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -187,9 +184,67 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://www.exemple.fr/produit"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
+                    className="w-full pl-10 pr-3 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
                   />
                 </div>
+                <button
+                  type="button"
+                  disabled={!url.trim() || fetchingPreview}
+                  onClick={() => void handleFetchPreview()}
+                  className="inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-pine-soft text-pine hover:bg-pine hover:text-white disabled:opacity-45 text-xs font-semibold transition-colors shrink-0"
+                  title="Récupérer automatiquement la photo, le titre et le prix"
+                >
+                  {fetchingPreview ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Wand2 className="w-4 h-4" />
+                  )}
+                  <span className="hidden sm:inline">Aperçu auto</span>
+                </button>
+              </div>
+              {previewInfo && (
+                <p className="text-[11px] text-pine mt-1.5">{previewInfo}</p>
+              )}
+            </div>
+
+            {/* Vignette photo récupérée */}
+            {imageUrl && (
+              <div className="flex items-center gap-3 p-2.5 rounded-xl bg-alabaster border border-gold/25">
+                <img
+                  src={imageUrl}
+                  alt="Aperçu du cadeau"
+                  onError={() => setImageUrl('')}
+                  className="w-16 h-16 rounded-lg object-cover bg-white shrink-0 border border-gold/20"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-medium text-charcoal">Photo d’aperçu</p>
+                  <p className="text-[11px] text-slateMuted truncate">{imageUrl}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImageUrl('')}
+                  aria-label="Retirer la photo"
+                  className="p-2 rounded-lg text-slateMuted hover:text-berry hover:bg-berry-soft transition-colors"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Titre & Prix */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-charcoal mb-1.5">
+                  Idée cadeau *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Ex : Appareil à raclette, Pull en laine..."
+                  className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
+                />
               </div>
 
               <div>
@@ -210,6 +265,21 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
                   />
                 </div>
               </div>
+            </div>
+
+            {/* Notes */}
+            <div>
+              <label className="block text-xs font-medium text-charcoal mb-1.5">
+                Précisions{' '}
+                <span className="text-slateMuted font-normal">(taille, couleur, édition...)</span>
+              </label>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Ex : Taille M, couleur vert sapin ou crème."
+                className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine resize-none"
+              />
             </div>
 
             {/* Coup de cœur */}
@@ -255,7 +325,7 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
             )}
           </div>
 
-          {/* Pied sticky avec boutons tactiles */}
+          {/* Pied sticky */}
           <div className="px-5 sm:px-6 py-3.5 border-t border-gold/20 bg-alabaster/70 flex items-center justify-end gap-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shrink-0">
             <button
               type="button"

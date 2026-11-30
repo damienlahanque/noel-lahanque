@@ -7,6 +7,7 @@ import {
   Undo2,
   Gift,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { wishlistService } from '../../services/wishlistService';
@@ -25,6 +26,10 @@ interface CoupleGroup {
   subtotal: number;
 }
 
+function getEffectiveItemCost(item: ShoppingListItem): number {
+  return item.contribution_amount ?? item.gift.price ?? 0;
+}
+
 export const ShoppingListView: React.FC = () => {
   const { currentCouple, shoppingList, navigate, refreshFamilyData, showToast } = useApp();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -32,15 +37,16 @@ export const ShoppingListView: React.FC = () => {
   const groupedByCouple = useMemo<CoupleGroup[]>(() => {
     const map = new Map<string, CoupleGroup>();
     for (const item of shoppingList) {
+      const cost = getEffectiveItemCost(item);
       const existing = map.get(item.recipient_couple.id);
       if (existing) {
         existing.items.push(item);
-        existing.subtotal += item.gift.price ?? 0;
+        existing.subtotal += cost;
       } else {
         map.set(item.recipient_couple.id, {
           couple: item.recipient_couple,
           items: [item],
-          subtotal: item.gift.price ?? 0,
+          subtotal: cost,
         });
       }
     }
@@ -48,7 +54,7 @@ export const ShoppingListView: React.FC = () => {
   }, [shoppingList]);
 
   const totalBudget = useMemo(
-    () => shoppingList.reduce((acc, item) => acc + (item.gift.price ?? 0), 0),
+    () => shoppingList.reduce((acc, item) => acc + getEffectiveItemCost(item), 0),
     [shoppingList]
   );
 
@@ -56,7 +62,7 @@ export const ShoppingListView: React.FC = () => {
     () =>
       shoppingList
         .filter((item) => item.is_purchased)
-        .reduce((acc, item) => acc + (item.gift.price ?? 0), 0),
+        .reduce((acc, item) => acc + getEffectiveItemCost(item), 0),
     [shoppingList]
   );
 
@@ -115,13 +121,14 @@ export const ShoppingListView: React.FC = () => {
           Mes cadeaux à acheter
         </h1>
         <p className="mt-1 text-sm text-slateMuted">
-          Liste privée de {currentCouple.couple_name} · Suivez vos achats et votre budget de Noël.
+          Liste privée de {getCoupleDisplayName(currentCouple)} · Suivez vos achats et votre budget
+          de Noël.
         </p>
       </div>
 
       {/* Synthèse Budget & Progression */}
-      <section className="card-surface p-5 sm:p-6">
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+      <section className="card-surface p-4 sm:p-6">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-4">
           <div>
             <p className="text-xs font-medium text-slateMuted">Cadeaux réservés</p>
             <p className="font-serif text-2xl font-semibold text-pine mt-1">
@@ -190,13 +197,13 @@ export const ShoppingListView: React.FC = () => {
           {groupedByCouple.map((group) => (
             <section key={group.couple.id} className="card-surface overflow-hidden">
               {/* En-tête du groupe couple */}
-              <div className="px-5 py-4 bg-alabaster/70 border-b border-gold/20 flex items-center justify-between gap-3">
+              <div className="px-4 sm:px-5 py-4 bg-alabaster/70 border-b border-gold/20 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() =>
                     navigate({ type: 'couple-wishlist', coupleId: group.couple.id })
                   }
-                  className="flex items-center gap-3 text-left group"
+                  className="flex items-center gap-3 text-left group min-w-0"
                 >
                   <span
                     className="w-9 h-9 rounded-xl text-white text-xs font-semibold flex items-center justify-center shrink-0"
@@ -204,8 +211,8 @@ export const ShoppingListView: React.FC = () => {
                   >
                     {getCoupleInitials(group.couple)}
                   </span>
-                  <div>
-                    <h2 className="font-serif text-lg font-semibold text-pine group-hover:underline">
+                  <div className="min-w-0">
+                    <h2 className="font-serif text-lg font-semibold text-pine group-hover:underline truncate">
                       {getCoupleDisplayName(group.couple)}
                     </h2>
                     <p className="text-xs text-slateMuted">
@@ -215,7 +222,7 @@ export const ShoppingListView: React.FC = () => {
                 </button>
 
                 {group.subtotal > 0 && (
-                  <span className="text-sm font-semibold text-charcoal">
+                  <span className="text-sm font-semibold text-charcoal shrink-0">
                     {formatPrice(group.subtotal)}
                   </span>
                 )}
@@ -226,7 +233,9 @@ export const ShoppingListView: React.FC = () => {
                 {group.items.map((item) => {
                   const isBusy = busyId === item.reservation_id;
                   const domain = extractDomain(item.gift.url);
-                  const priceLabel = formatPrice(item.gift.price);
+                  const displayCost = formatPrice(
+                    item.contribution_amount ?? item.gift.price
+                  );
 
                   return (
                     <li
@@ -235,7 +244,7 @@ export const ShoppingListView: React.FC = () => {
                         item.is_purchased ? 'bg-pine-soft/30' : 'bg-white'
                       }`}
                     >
-                      {/* Case à cocher Acheté / Emballé (zone tactile agrandie pour mobile) */}
+                      {/* Case à cocher Acheté / Emballé */}
                       <button
                         type="button"
                         disabled={isBusy}
@@ -254,18 +263,28 @@ export const ShoppingListView: React.FC = () => {
                               : 'border-gold/60 bg-white hover:border-pine'
                           }`}
                         >
-                          {item.is_purchased && <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[3]" />}
+                          {item.is_purchased && (
+                            <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[3]" />
+                          )}
                         </span>
                       </button>
 
                       {/* Détails du cadeau */}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-alabaster text-pine border border-gold/30">
                                 {getRecipientLabel(group.couple, item.gift.recipient_type)}
                               </span>
+                              {item.is_group_gift && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-soft text-gold border border-gold/35">
+                                  <Users className="w-3 h-3" />
+                                  {item.co_givers.length > 0
+                                    ? `Avec ${item.co_givers.join(', ')}`
+                                    : 'Cadeau commun'}
+                                </span>
+                              )}
                               {item.is_purchased && (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-pine">
                                   <Sparkles className="w-3 h-3" />
@@ -275,7 +294,7 @@ export const ShoppingListView: React.FC = () => {
                             </div>
 
                             <h3
-                              className={`font-serif text-base font-semibold mt-1.5 ${
+                              className={`font-serif text-base font-semibold mt-1.5 break-words ${
                                 item.is_purchased
                                   ? 'text-slateMuted line-through decoration-pine/50'
                                   : 'text-charcoal'
@@ -285,15 +304,22 @@ export const ShoppingListView: React.FC = () => {
                             </h3>
                           </div>
 
-                          {priceLabel && (
-                            <span className="text-sm font-semibold text-charcoal shrink-0">
-                              {priceLabel}
-                            </span>
+                          {displayCost && (
+                            <div className="text-right shrink-0">
+                              <span className="text-sm font-semibold text-charcoal block">
+                                {displayCost}
+                              </span>
+                              {item.contribution_amount && item.gift.price && (
+                                <span className="text-[10px] text-slateMuted">
+                                  sur {formatPrice(item.gift.price)}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
 
                         {item.gift.description && (
-                          <p className="text-xs sm:text-sm text-slateMuted mt-1 leading-relaxed">
+                          <p className="text-xs sm:text-sm text-slateMuted mt-1 leading-relaxed break-words">
                             {item.gift.description}
                           </p>
                         )}
@@ -305,7 +331,7 @@ export const ShoppingListView: React.FC = () => {
                                 href={item.gift.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium text-pine hover:text-pine-light bg-pine-soft/70 px-2.5 py-1 rounded-lg transition-colors"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-pine hover:text-pine-light bg-pine-soft/70 px-2.5 py-1.5 rounded-lg transition-colors"
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 <span>{domain ?? 'Ouvrir le lien'}</span>

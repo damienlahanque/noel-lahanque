@@ -37,7 +37,7 @@ export interface CoupleSummary extends Couple {
 
 /**
  * DTO strict pour la vue Propriétaire (Règle Anti-Spoiler #1 & #3) :
- * Aucune donnée de réservation n'existe sur ce type.
+ * Aucune donnée de réservation ni commentaire secret n'existe sur ce type.
  */
 export interface OwnerGiftDTO {
   id: string;
@@ -46,6 +46,7 @@ export interface OwnerGiftDTO {
   title: string;
   description: string | null;
   url: string | null;
+  image_url: string | null;
   price: number | null;
   is_favorite: boolean;
   created_at: string;
@@ -58,6 +59,19 @@ export interface GiftReservationInfo {
   reserved_by_couple_name: string;
   is_reserved_by_me: boolean;
   is_purchased: boolean;
+  is_group_gift: boolean;
+  contribution_amount: number | null;
+  created_at: string;
+}
+
+export interface GiftComment {
+  id: string;
+  gift_id: string;
+  author_couple_id: string;
+  author_couple_name: string;
+  author_avatar_color: string;
+  is_mine: boolean;
+  content: string;
   created_at: string;
 }
 
@@ -65,7 +79,8 @@ export interface GiftReservationInfo {
  * DTO pour la vue Offreur (Couple A regardant la liste du Couple B).
  */
 export interface GiverGiftDTO extends OwnerGiftDTO {
-  reservation: GiftReservationInfo | null;
+  reservations: GiftReservationInfo[];
+  comments: GiftComment[];
 }
 
 /**
@@ -75,6 +90,9 @@ export interface ShoppingListItem {
   reservation_id: string;
   gift_id: string;
   is_purchased: boolean;
+  is_group_gift: boolean;
+  contribution_amount: number | null;
+  co_givers: string[];
   reserved_at: string;
   gift: OwnerGiftDTO;
   recipient_couple: Couple;
@@ -85,8 +103,16 @@ export interface GiftFormInput {
   title: string;
   description: string;
   url: string;
+  image_url: string;
   price: string;
   is_favorite: boolean;
+}
+
+export interface LinkPreviewResult {
+  title: string | null;
+  image_url: string | null;
+  price: number | null;
+  domain: string | null;
 }
 
 export interface UpdateProfileInput {

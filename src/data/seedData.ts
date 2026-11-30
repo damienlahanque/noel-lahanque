@@ -5,16 +5,26 @@ export interface RawReservation {
   gift_id: string;
   reserved_by_couple_id: string;
   is_purchased: boolean;
+  is_group_gift: boolean;
+  contribution_amount: number | null;
+  created_at: string;
+}
+
+export interface RawComment {
+  id: string;
+  gift_id: string;
+  author_couple_id: string;
+  content: string;
   created_at: string;
 }
 
 export interface LocalDatabaseState {
   family: Family;
   couples: Couple[];
-  /** Hachages SHA-256 des mots de passe en mode local uniquement */
   credentials: Record<string, string>;
   gifts: OwnerGiftDTO[];
   reservations: RawReservation[];
+  comments: RawComment[];
 }
 
 export const DEFAULT_FAMILY_CODE = 'NOEL-BULTEL-2026';
@@ -76,4 +86,5 @@ export const INITIAL_SEED_DATA: LocalDatabaseState = {
   credentials: {},
   gifts: [],
   reservations: [],
+  comments: [],
 };

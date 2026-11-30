@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Gift,
   ShoppingBag,
@@ -6,12 +6,29 @@ import {
   Sparkles,
   Users,
   CheckCircle2,
+  CalendarHeart,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { formatPrice, getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
+import { InstallAppBanner } from './InstallAppBanner';
+
+function getChristmasCountdownLabel(): string {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let christmas = new Date(now.getFullYear(), 11, 25);
+  if (today > christmas) {
+    christmas = new Date(now.getFullYear() + 1, 11, 25);
+  }
+  const diffDays = Math.round((christmas.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return 'Joyeux Noël !';
+  if (diffDays === 1) return 'C’est demain !';
+  return `J-${diffDays} avant Noël`;
+}
 
 export const FamilyDashboard: React.FC = () => {
   const { currentCouple, family, couples, shoppingList, navigate } = useApp();
+
+  const countdownLabel = useMemo(() => getChristmasCountdownLabel(), []);
 
   if (!currentCouple) return null;
 
@@ -19,19 +36,22 @@ export const FamilyDashboard: React.FC = () => {
   const otherCouples = couples.filter((c) => c.id !== currentCouple.id);
 
   const totalReservedBudget = shoppingList.reduce(
-    (sum, item) => sum + (item.gift.price ?? 0),
+    (sum, item) => sum + (item.contribution_amount ?? item.gift.price ?? 0),
     0
   );
   const purchasedCount = shoppingList.filter((item) => item.is_purchased).length;
 
   return (
     <div className="space-y-6 sm:space-y-8">
-      {/* En-tête éditorial chaleureux */}
+      {/* Bannière mobile "Ajouter à l'écran d'accueil" */}
+      <InstallAppBanner />
+
+      {/* En-tête éditorial chaleureux + Compte à rebours */}
       <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-gold uppercase tracking-wider mb-1">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>{family?.name ?? 'Espace familial'} · Noël 2026</span>
+            <span>{family?.name ?? 'Espace familial'}</span>
           </div>
           <h1 className="font-serif text-2xl sm:text-4xl font-semibold text-pine tracking-tight">
             Bonjour {getCoupleDisplayName(currentCouple)}
@@ -39,6 +59,11 @@ export const FamilyDashboard: React.FC = () => {
           <p className="mt-1 sm:mt-1.5 text-sm text-slateMuted">
             Consultez les listes de vos proches et préparez vos cadeaux en toute sérénité.
           </p>
+        </div>
+
+        <div className="inline-flex items-center gap-2 self-start sm:self-auto px-3.5 py-2 rounded-2xl bg-white border border-gold/35 shadow-sm">
+          <CalendarHeart className="w-4 h-4 text-berry shrink-0" />
+          <span className="text-xs sm:text-sm font-semibold text-pine">{countdownLabel}</span>
         </div>
       </section>
 
@@ -123,70 +148,60 @@ export const FamilyDashboard: React.FC = () => {
           </span>
         </div>
 
-        {otherCouples.length === 0 ? (
-          <div className="card-surface p-8 text-center">
-            <p className="font-serif text-lg text-pine">Aucun autre foyer pour le moment</p>
-            <p className="text-sm text-slateMuted mt-1">
-              Invitez vos proches à rejoindre la famille avec le code{' '}
-              <span className="font-mono font-semibold text-charcoal">{family?.invite_code}</span>.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-            {otherCouples.map((couple) => {
-              const reservedByUsForThisCouple = shoppingList.filter(
-                (item) => item.recipient_couple.id === couple.id
-              ).length;
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+          {otherCouples.map((couple) => {
+            const reservedByUsForThisCouple = shoppingList.filter(
+              (item) => item.recipient_couple.id === couple.id
+            ).length;
 
-              return (
-                <button
-                  key={couple.id}
-                  type="button"
-                  onClick={() => navigate({ type: 'couple-wishlist', coupleId: couple.id })}
-                  className="group card-surface-interactive active:scale-[0.99] p-4 sm:p-5 text-left flex flex-col justify-between min-h-[148px] sm:min-h-[172px]"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <span
-                        className="w-11 h-11 rounded-2xl text-white text-sm font-semibold flex items-center justify-center shadow-sm shrink-0"
-                        style={{ backgroundColor: couple.avatar_color }}
-                      >
-                        {getCoupleInitials(couple)}
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-alabaster border border-gold/30 text-charcoal">
-                        <Gift className="w-3.5 h-3.5 text-gold" />
-                        {couple.gift_count} {couple.gift_count > 1 ? 'idées' : 'idée'}
-                      </span>
-                    </div>
-
-                    <h3 className="font-serif text-xl font-semibold text-pine mt-4 group-hover:text-pine-light transition-colors">
-                      {getCoupleDisplayName(couple)}
-                    </h3>
-                    <p className="text-xs text-slateMuted mt-0.5">
-                      {couple.nickname
-                        ? couple.couple_name
-                        : couple.partner_2_name
-                          ? `${couple.partner_1_name} & ${couple.partner_2_name}`
-                          : couple.partner_1_name}
-                    </p>
+            return (
+              <button
+                key={couple.id}
+                type="button"
+                onClick={() => navigate({ type: 'couple-wishlist', coupleId: couple.id })}
+                className="group card-surface-interactive active:scale-[0.99] p-4 sm:p-5 text-left flex flex-col justify-between min-h-[148px] sm:min-h-[172px]"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <span
+                      className="w-11 h-11 rounded-2xl text-white text-sm font-semibold flex items-center justify-center shadow-sm shrink-0"
+                      style={{ backgroundColor: couple.avatar_color }}
+                    >
+                      {getCoupleInitials(couple)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-full bg-alabaster border border-gold/30 text-charcoal">
+                      <Gift className="w-3.5 h-3.5 text-gold" />
+                      {couple.gift_count} {couple.gift_count > 1 ? 'idées' : 'idée'}
+                    </span>
                   </div>
 
-                  <div className="mt-5 pt-3.5 border-t border-gold/20 flex items-center justify-between gap-2">
-                    {reservedByUsForThisCouple > 0 ? (
-                      <span className="text-xs font-medium text-berry bg-berry-soft px-2.5 py-0.5 rounded-full">
-                        {reservedByUsForThisCouple}{' '}
-                        {reservedByUsForThisCouple > 1 ? 'réservés par nous' : 'réservé par nous'}
-                      </span>
-                    ) : (
-                      <span className="text-xs text-slateMuted">Découvrir leurs envies</span>
-                    )}
-                    <ArrowRight className="w-4 h-4 text-pine group-hover:translate-x-1 transition-transform shrink-0" />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
+                  <h3 className="font-serif text-xl font-semibold text-pine mt-4 group-hover:text-pine-light transition-colors">
+                    {getCoupleDisplayName(couple)}
+                  </h3>
+                  <p className="text-xs text-slateMuted mt-0.5">
+                    {couple.nickname
+                      ? couple.couple_name
+                      : couple.partner_2_name
+                        ? `${couple.partner_1_name} & ${couple.partner_2_name}`
+                        : couple.partner_1_name}
+                  </p>
+                </div>
+
+                <div className="mt-5 pt-3.5 border-t border-gold/20 flex items-center justify-between gap-2">
+                  {reservedByUsForThisCouple > 0 ? (
+                    <span className="text-xs font-medium text-berry bg-berry-soft px-2.5 py-0.5 rounded-full">
+                      {reservedByUsForThisCouple}{' '}
+                      {reservedByUsForThisCouple > 1 ? 'réservés par nous' : 'réservé par nous'}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slateMuted">Découvrir leurs envies</span>
+                  )}
+                  <ArrowRight className="w-4 h-4 text-pine group-hover:translate-x-1 transition-transform shrink-0" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
     </div>
   );

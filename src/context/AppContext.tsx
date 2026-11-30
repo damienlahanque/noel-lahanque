@@ -53,6 +53,7 @@ interface AppContextValue {
   activateCouple: (coupleId: string, password: string, nickname?: string) => Promise<void>;
   loginCouple: (coupleId: string, password: string) => Promise<void>;
   updateProfile: (input: UpdateProfileInput) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   showToast: (message: string, variant?: ToastMessage['variant']) => void;
   dismissToast: (id: string) => void;
@@ -180,6 +181,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .on('postgres_changes', { event: '*', schema: 'public', table: 'couples' }, () => {
           void loadFamilyDataForCouple(currentCouple.id);
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'gift_comments' }, () => {
+          setDataVersion((v) => v + 1);
+        })
         .subscribe();
 
       return () => {
@@ -235,6 +239,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentCouple, loadFamilyDataForCouple, showToast]
   );
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!currentCouple) return;
+      await wishlistService.changeCouplePassword(currentCouple.id, currentPassword, newPassword);
+      showToast('Mot de passe du couple mis à jour !');
+    },
+    [currentCouple, showToast]
+  );
+
   const logout = useCallback(async () => {
     await wishlistService.logoutSession();
     localStorage.removeItem(SESSION_TOKEN_KEY);
@@ -270,6 +283,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activateCouple,
         loginCouple,
         updateProfile,
+        changePassword,
         logout,
         showToast,
         dismissToast,

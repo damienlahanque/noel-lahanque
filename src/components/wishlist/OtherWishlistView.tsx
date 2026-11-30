@@ -11,6 +11,12 @@ interface OtherWishlistViewProps {
   targetCoupleId: string;
 }
 
+function isGiftAvailable(gift: GiverGiftDTO): boolean {
+  if (gift.reservations.length === 0) return true;
+  // Un cadeau commun reste ouvert à la participation d'autres couples
+  return gift.reservations.some((r) => r.is_group_gift);
+}
+
 export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoupleId }) => {
   const { currentCouple, couples, dataVersion, navigate, refreshFamilyData, showToast } = useApp();
 
@@ -60,14 +66,14 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
   );
 
   const availableCount = useMemo(
-    () => gifts.filter((g) => g.reservation === null).length,
+    () => gifts.filter(isGiftAvailable).length,
     [gifts]
   );
 
   const filteredGifts = useMemo(() => {
     return gifts.filter((g) => {
       if (filter !== 'all' && g.recipient_type !== filter) return false;
-      if (onlyAvailable && g.reservation !== null) return false;
+      if (onlyAvailable && !isGiftAvailable(g)) return false;
       return true;
     });
   }, [gifts, filter, onlyAvailable]);
@@ -87,11 +93,18 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
     );
   }
 
-  const handleReserve = async (giftId: string) => {
+  const handleReserve = async (
+    giftId: string,
+    options?: { isGroupGift?: boolean; contributionAmount?: number | null }
+  ) => {
     setBusyGiftId(giftId);
     try {
-      await wishlistService.reserveGift(giftId, currentCouple.id);
-      showToast('Cadeau réservé en secret ! Retrouvez-le dans « Mes réservations ».');
+      await wishlistService.reserveGift(giftId, currentCouple.id, options);
+      showToast(
+        options?.isGroupGift
+          ? 'Participation au cadeau commun enregistrée !'
+          : 'Cadeau réservé en secret ! Retrouvez-le dans « Mes réservations ».'
+      );
       await loadGifts();
       await refreshFamilyData();
     } catch (err) {
@@ -113,6 +126,24 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
       showToast(err instanceof Error ? err.message : "Impossible d'annuler.", 'error');
     } finally {
       setBusyGiftId(null);
+    }
+  };
+
+  const handleAddComment = async (giftId: string, content: string) => {
+    try {
+      await wishlistService.addGiftComment(giftId, currentCouple.id, content);
+      await loadGifts();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible d'envoyer le message.", 'error');
+    }
+  };
+
+  const handleDeleteComment = async (commentId: string) => {
+    try {
+      await wishlistService.deleteGiftComment(commentId, currentCouple.id);
+      await loadGifts();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Impossible de supprimer le message.', 'error');
     }
   };
 
@@ -177,8 +208,8 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
       <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-gold-soft/80 border border-gold/30 text-xs text-charcoal/80">
         <EyeOff className="w-4 h-4 text-gold shrink-0" />
         <span>
-          <strong>{getCoupleDisplayName(targetCouple)}</strong> ne peuvent rien voir de vos réservations. Les
-          autres couples voient qui a réservé pour éviter les doublons.
+          <strong>{getCoupleDisplayName(targetCouple)}</strong> ne peuvent voir ni vos réservations
+          ni vos discussions secrètes.
         </span>
       </div>
 
@@ -213,7 +244,7 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
           <p className="text-sm text-slateMuted mt-1">
             {onlyAvailable
               ? 'Désactivez le filtre ou essayez un autre onglet.'
-              : `${targetCouple.couple_name} n’ont pas encore ajouté d’envies ici.`}
+              : `${getCoupleDisplayName(targetCouple)} n’ont pas encore ajouté d’envies ici.`}
           </p>
         </div>
       ) : (
@@ -226,6 +257,8 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
               busy={busyGiftId === gift.id}
               onReserve={handleReserve}
               onCancelReservation={handleCancelReservation}
+              onAddComment={handleAddComment}
+              onDeleteComment={handleDeleteComment}
             />
           ))}
         </div>
