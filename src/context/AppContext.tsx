@@ -19,7 +19,11 @@ export type AppView =
   | { type: 'couple-wishlist'; coupleId: string }
   | { type: 'shopping-list' };
 
-const SESSION_TOKEN_KEY = 'noel_bultel_session_token_v2';
+const SESSION_TOKEN_PREFIX = 'noel_session_token_v2_';
+
+function getSessionTokenKey(code: string): string {
+  return `${SESSION_TOKEN_PREFIX}${code}`;
+}
 
 function readInviteCodeFromUrl(): string {
   try {
@@ -130,10 +134,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Restauration automatique de session sur téléphone / ordinateur
   useEffect(() => {
     let active = true;
+    const tokenKey = getSessionTokenKey(inviteCode);
 
     async function init() {
       try {
-        const savedToken = localStorage.getItem(SESSION_TOKEN_KEY);
+        const savedToken = localStorage.getItem(tokenKey);
         if (savedToken) {
           const restored = await wishlistService.restoreSession(savedToken);
           if (active && restored) {
@@ -141,7 +146,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await loadFamilyDataForCouple(restored.id);
             return;
           }
-          localStorage.removeItem(SESSION_TOKEN_KEY);
+          localStorage.removeItem(tokenKey);
         }
 
         if (active) {
@@ -162,7 +167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
     };
-  }, [loadFamilyDataForCouple, refreshLoginCouples]);
+  }, [inviteCode, loadFamilyDataForCouple, refreshLoginCouples]);
 
   // Synchronisation temps réel (Supabase Realtime ou cross-tab localStorage)
   useEffect(() => {
@@ -207,25 +212,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         password,
         nickname
       );
-      localStorage.setItem(SESSION_TOKEN_KEY, token);
+      localStorage.setItem(getSessionTokenKey(inviteCode), token);
       setCurrentCouple(couple);
       await loadFamilyDataForCouple(couple.id);
       setView({ type: 'dashboard' });
       showToast(`Bienvenue ${getCoupleDisplayName(couple)} ! Mot de passe enregistré.`);
     },
-    [loadFamilyDataForCouple, showToast]
+    [inviteCode, loadFamilyDataForCouple, showToast]
   );
 
   const loginCouple = useCallback(
     async (coupleId: string, password: string) => {
       const { token, couple } = await wishlistService.loginCoupleWithPassword(coupleId, password);
-      localStorage.setItem(SESSION_TOKEN_KEY, token);
+      localStorage.setItem(getSessionTokenKey(inviteCode), token);
       setCurrentCouple(couple);
       await loadFamilyDataForCouple(couple.id);
       setView({ type: 'dashboard' });
       showToast(`Bon retour ${getCoupleDisplayName(couple)} !`);
     },
-    [loadFamilyDataForCouple, showToast]
+    [inviteCode, loadFamilyDataForCouple, showToast]
   );
 
   const updateProfile = useCallback(
@@ -250,7 +255,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = useCallback(async () => {
     await wishlistService.logoutSession();
-    localStorage.removeItem(SESSION_TOKEN_KEY);
+    localStorage.removeItem(getSessionTokenKey(inviteCode));
     setCurrentCouple(null);
     setFamily(null);
     setCouples([]);
@@ -258,7 +263,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setProfileModalOpen(false);
     setView({ type: 'dashboard' });
     await refreshLoginCouples();
-  }, [refreshLoginCouples]);
+  }, [inviteCode, refreshLoginCouples]);
 
   return (
     <AppContext.Provider

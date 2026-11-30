@@ -34,7 +34,10 @@ export const AuthScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const familyName = loginCouples[0]?.family_name ?? 'Famille Bultel';
+  const familyName = loginCouples[0]?.family_name ?? 'Noël en Famille';
+  const isIndividualFamily =
+    loginCouples.length > 0 && loginCouples.every((c) => !c.partner_2_name);
+  const isSoloSelected = Boolean(selectedCouple && !selectedCouple.partner_2_name);
 
   const handleSelectCouple = (couple: LoginCoupleOption) => {
     setSelectedCouple(couple);
@@ -90,7 +93,9 @@ export const AuthScreen: React.FC = () => {
             Noël en Famille
           </h1>
           <p className="mt-1.5 text-sm text-slateMuted max-w-sm mx-auto leading-relaxed">
-            Sélectionnez votre couple pour accéder à vos listes de cadeaux secrètes.
+            {isIndividualFamily
+              ? 'Sélectionnez votre prénom pour accéder aux listes de cadeaux secrètes.'
+              : 'Sélectionnez votre couple pour accéder à vos listes de cadeaux secrètes.'}
           </p>
         </div>
 
@@ -194,7 +199,7 @@ export const AuthScreen: React.FC = () => {
               className="inline-flex items-center gap-1.5 text-xs font-medium text-slateMuted hover:text-pine mb-4 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Changer de couple</span>
+              <span>{isSoloSelected ? 'Changer de prénom' : 'Changer de couple'}</span>
             </button>
 
             <div className="flex items-center gap-3.5 mb-5">
@@ -210,7 +215,9 @@ export const AuthScreen: React.FC = () => {
                 </h2>
                 <p className="text-xs text-slateMuted">
                   {selectedCouple.has_password
-                    ? 'Entrez le mot de passe du couple'
+                    ? isSoloSelected
+                      ? 'Entrez votre mot de passe'
+                      : 'Entrez le mot de passe du couple'
                     : 'Première connexion · Créez votre mot de passe'}
                 </p>
               </div>
@@ -218,13 +225,15 @@ export const AuthScreen: React.FC = () => {
 
             {!selectedCouple.has_password ? (
               <div className="mb-4 p-3 rounded-xl bg-pine-soft/70 border border-pine/15 text-xs text-pine leading-relaxed">
-                Choisissez un mot de passe simple et partagez-le avec votre partenaire pour qu’il ou
-                elle puisse se connecter depuis son téléphone (personne d’autre ne pourra tricher !).
+                {isSoloSelected
+                  ? 'Choisissez un mot de passe simple pour protéger votre liste. Personne d’autre ne pourra se connecter sur votre profil.'
+                  : 'Choisissez un mot de passe simple et partagez-le avec votre partenaire pour qu’il ou elle puisse se connecter depuis son téléphone (personne d’autre ne pourra tricher !).'}
               </div>
             ) : (
               <div className="mb-4 p-3 rounded-xl bg-gold-soft/80 border border-gold/30 text-xs text-charcoal/85 leading-relaxed">
-                Votre partenaire a déjà activé ce foyer. Demandez-lui le mot de passe du couple pour
-                vous connecter sur cet appareil.
+                {isSoloSelected
+                  ? 'Ce profil est déjà protégé par votre mot de passe personnel.'
+                  : 'Votre partenaire a déjà activé ce foyer. Demandez-lui le mot de passe du couple pour vous connecter sur cet appareil.'}
               </div>
             )}
 
@@ -232,14 +241,18 @@ export const AuthScreen: React.FC = () => {
               {!selectedCouple.has_password && (
                 <div>
                   <label className="block text-xs font-medium text-charcoal mb-1.5">
-                    Surnom du couple{' '}
+                    {isSoloSelected ? 'Surnom' : 'Surnom du couple'}{' '}
                     <span className="text-slateMuted font-normal">(optionnel, modifiable ensuite)</span>
                   </label>
                   <input
                     type="text"
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value)}
-                    placeholder={`Ex : Team Raclette, ou laisser « ${selectedCouple.couple_name} »`}
+                    placeholder={
+                      isSoloSelected
+                        ? `Ex : Lutin en chef, ou laisser « ${selectedCouple.couple_name} »`
+                        : `Ex : Team Raclette, ou laisser « ${selectedCouple.couple_name} »`
+                    }
                     className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
                   />
                 </div>
@@ -248,8 +261,12 @@ export const AuthScreen: React.FC = () => {
               <div>
                 <label className="block text-xs font-medium text-charcoal mb-1.5">
                   {selectedCouple.has_password
-                    ? 'Mot de passe du couple'
-                    : 'Créer le mot de passe du couple (min. 4 caractères)'}
+                    ? isSoloSelected
+                      ? 'Votre mot de passe'
+                      : 'Mot de passe du couple'
+                    : isSoloSelected
+                      ? 'Créer votre mot de passe (min. 4 caractères)'
+                      : 'Créer le mot de passe du couple (min. 4 caractères)'}
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slateMuted absolute left-3.5 top-1/2 -translate-y-1/2" />

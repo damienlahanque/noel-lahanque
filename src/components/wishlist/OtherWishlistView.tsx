@@ -213,13 +213,15 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
         </span>
       </div>
 
-      {/* Onglets destinataires */}
-      <RecipientTabs
-        couple={targetCouple}
-        selected={filter}
-        onChange={setFilter}
-        counts={counts}
-      />
+      {/* Onglets destinataires (uniquement pour les foyers en couple) */}
+      {targetCouple.partner_2_name && (
+        <RecipientTabs
+          couple={targetCouple}
+          selected={filter}
+          onChange={setFilter}
+          counts={counts}
+        />
+      )}
 
       {/* Grille des cadeaux */}
       {loading ? (

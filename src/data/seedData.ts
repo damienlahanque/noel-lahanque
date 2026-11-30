@@ -27,7 +27,8 @@ export interface LocalDatabaseState {
   comments: RawComment[];
 }
 
-export const DEFAULT_FAMILY_CODE = 'NOEL-BULTEL-2026';
+export const DEFAULT_FAMILY_CODE =
+  (import.meta.env.VITE_DEFAULT_FAMILY_CODE as string | undefined)?.trim() || 'NOEL-BULTEL-2026';
 export const DEMO_FAMILY_ID = '11111111-1111-1111-1111-111111111111';
 
 export const INITIAL_SEED_DATA: LocalDatabaseState = {

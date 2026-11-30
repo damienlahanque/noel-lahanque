@@ -49,6 +49,8 @@ export const ProfileModal: React.FC = () => {
 
   if (!profileModalOpen || !currentCouple) return null;
 
+  const isSolo = !currentCouple.partner_2_name;
+
   const inviteUrl = `${window.location.origin}/?famille=${encodeURIComponent(
     family?.invite_code ?? 'NOEL-BULTEL-2026'
   )}`;
@@ -120,7 +122,7 @@ export const ProfileModal: React.FC = () => {
               id="profile-modal-title"
               className="font-serif text-lg sm:text-xl font-semibold text-pine"
             >
-              Profil du couple
+              {isSolo ? 'Mon profil' : 'Profil du couple'}
             </h2>
           </div>
           <button
@@ -154,7 +156,8 @@ export const ProfileModal: React.FC = () => {
             {/* Surnom */}
             <div>
               <label className="block text-xs font-medium text-charcoal mb-1.5">
-                Surnom du couple <span className="text-slateMuted font-normal">(optionnel)</span>
+                {isSolo ? 'Surnom' : 'Surnom du couple'}{' '}
+                <span className="text-slateMuted font-normal">(optionnel)</span>
               </label>
               <input
                 type="text"
@@ -205,7 +208,7 @@ export const ProfileModal: React.FC = () => {
               >
                 <span className="inline-flex items-center gap-2">
                   <Lock className="w-3.5 h-3.5 text-pine" />
-                  Changer le mot de passe du couple
+                  {isSolo ? 'Changer mon mot de passe' : 'Changer le mot de passe du couple'}
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-slateMuted transition-transform ${

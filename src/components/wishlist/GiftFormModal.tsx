@@ -144,31 +144,33 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
         {/* Formulaire */}
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
           <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
-            {/* Choix du destinataire */}
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slateMuted mb-2">
-                Destinataire
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {recipientOptions.map((opt) => {
-                  const active = recipientType === opt;
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setRecipientType(opt)}
-                      className={`flex-1 min-w-[100px] px-3 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-medium border transition-all ${
-                        active
-                          ? 'bg-pine text-white border-pine shadow-sm'
-                          : 'bg-alabaster/60 text-charcoal border-gold/30 hover:border-pine/40'
-                      }`}
-                    >
-                      {getRecipientLabel(couple, opt)}
-                    </button>
-                  );
-                })}
+            {/* Choix du destinataire (uniquement pour un foyer en couple) */}
+            {couple.partner_2_name && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slateMuted mb-2">
+                  Destinataire
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {recipientOptions.map((opt) => {
+                    const active = recipientType === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setRecipientType(opt)}
+                        className={`flex-1 min-w-[100px] px-3 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-medium border transition-all ${
+                          active
+                            ? 'bg-pine text-white border-pine shadow-sm'
+                            : 'bg-alabaster/60 text-charcoal border-gold/30 hover:border-pine/40'
+                        }`}
+                      >
+                        {getRecipientLabel(couple, opt)}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Lien boutique + Aperçu automatique */}
             <div>

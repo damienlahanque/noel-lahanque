@@ -144,7 +144,14 @@ export const FamilyDashboard: React.FC = () => {
             </h2>
           </div>
           <span className="text-xs font-medium text-slateMuted">
-            {otherCouples.length} {otherCouples.length > 1 ? 'foyers' : 'foyer'}
+            {otherCouples.length}{' '}
+            {otherCouples.every((c) => !c.partner_2_name)
+              ? otherCouples.length > 1
+                ? 'proches'
+                : 'proche'
+              : otherCouples.length > 1
+                ? 'foyers'
+                : 'foyer'}
           </span>
         </div>
 

@@ -124,13 +124,15 @@ export const MyWishlistView: React.FC = () => {
         </span>
       </div>
 
-      {/* Onglets par destinataire */}
-      <RecipientTabs
-        couple={currentCouple}
-        selected={filter}
-        onChange={setFilter}
-        counts={counts}
-      />
+      {/* Onglets par destinataire (uniquement pour les foyers en couple) */}
+      {currentCouple.partner_2_name && (
+        <RecipientTabs
+          couple={currentCouple}
+          selected={filter}
+          onChange={setFilter}
+          counts={counts}
+        />
+      )}
 
       {/* Grille des cadeaux */}
       {loading ? (
@@ -181,7 +183,13 @@ export const MyWishlistView: React.FC = () => {
         isOpen={modalOpen}
         couple={currentCouple}
         initialGift={editingGift}
-        defaultRecipient={filter === 'all' ? 'couple' : filter}
+        defaultRecipient={
+          currentCouple.partner_2_name
+            ? filter === 'all'
+              ? 'couple'
+              : filter
+            : 'partner_1'
+        }
         onClose={() => setModalOpen(false)}
         onSubmit={handleFormSubmit}
       />
