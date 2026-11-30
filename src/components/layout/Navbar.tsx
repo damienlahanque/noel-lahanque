@@ -6,24 +6,20 @@ import {
   ShoppingBag,
   LogOut,
   ChevronDown,
-  RotateCcw,
-  Users,
+  UserPen,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getCoupleInitials } from '../../lib/format';
+import { getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
 
 export const Navbar: React.FC = () => {
   const {
     currentCouple,
     family,
-    demoCouples,
     shoppingList,
     view,
-    isLiveMode,
     navigate,
-    loginAsDemoCouple,
+    setProfileModalOpen,
     logout,
-    resetDemoData,
   } = useApp();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -40,6 +36,8 @@ export const Navbar: React.FC = () => {
   }, []);
 
   if (!currentCouple) return null;
+
+  const displayName = getCoupleDisplayName(currentCouple);
 
   const navItems = [
     {
@@ -121,12 +119,12 @@ export const Navbar: React.FC = () => {
           })}
         </nav>
 
-        {/* Menu Couple connecté (+ sélecteur rapide en mode démo) */}
+        {/* Menu Couple connecté */}
         <div className="relative" ref={menuRef}>
           <button
             type="button"
             onClick={() => setMenuOpen((o) => !o)}
-            className="flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full bg-white border border-gold/30 hover:border-gold/60 shadow-sm transition-all"
+            className="flex items-center gap-2 pl-1.5 pr-2.5 sm:pr-3 py-1 rounded-full bg-white border border-gold/30 hover:border-gold/60 shadow-sm transition-all"
           >
             <span
               className="w-7 h-7 rounded-full text-white text-xs font-semibold flex items-center justify-center shrink-0"
@@ -134,88 +132,45 @@ export const Navbar: React.FC = () => {
             >
               {getCoupleInitials(currentCouple)}
             </span>
-            <span className="hidden sm:inline text-sm font-medium text-charcoal max-w-[140px] truncate">
-              {currentCouple.couple_name}
+            <span className="hidden sm:inline text-sm font-medium text-charcoal max-w-[150px] truncate">
+              {displayName}
             </span>
             <ChevronDown className="w-4 h-4 text-slateMuted" />
           </button>
 
           {menuOpen && (
-            <div className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-1.5rem))] max-h-[75vh] overflow-y-auto bg-white rounded-2xl border border-gold/30 shadow-xl py-2 z-50">
+            <div className="absolute right-0 mt-2 w-[min(17rem,calc(100vw-1.5rem))] bg-white rounded-2xl border border-gold/30 shadow-xl py-2 z-50">
               <div className="px-4 py-2.5 border-b border-gold/20">
-                <p className="text-xs uppercase tracking-wider text-slateMuted font-medium">
+                <p className="text-[11px] uppercase tracking-wider text-slateMuted font-medium">
                   Connecté en tant que
                 </p>
-                <p className="font-serif text-base font-semibold text-pine mt-0.5">
-                  {currentCouple.couple_name}
+                <p className="font-serif text-base font-semibold text-pine mt-0.5 truncate">
+                  {displayName}
                 </p>
-                <p className="text-xs text-slateMuted truncate">{currentCouple.email}</p>
+                {currentCouple.nickname && (
+                  <p className="text-xs text-slateMuted truncate">{currentCouple.couple_name}</p>
+                )}
               </div>
 
-              {!isLiveMode && demoCouples.length > 1 && (
-                <div className="py-2 border-b border-gold/20">
-                  <div className="px-4 py-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-gold">
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Tester un autre foyer (Démo)</span>
-                  </div>
-                  <div className="mt-1 space-y-0.5 px-2">
-                    {demoCouples.map((c) => {
-                      const isCurrent = c.id === currentCouple.id;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          disabled={isCurrent}
-                          onClick={async () => {
-                            setMenuOpen(false);
-                            await loginAsDemoCouple(c.id);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm text-left transition-colors ${
-                            isCurrent
-                              ? 'bg-pine-soft text-pine font-semibold cursor-default'
-                              : 'text-charcoal hover:bg-alabaster'
-                          }`}
-                        >
-                          <span
-                            className="w-6 h-6 rounded-full text-white text-[10px] font-semibold flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: c.avatar_color }}
-                          >
-                            {getCoupleInitials(c)}
-                          </span>
-                          <span className="truncate flex-1">{c.couple_name}</span>
-                          {isCurrent && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-pine text-white">
-                              Actif
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               <div className="pt-1.5 px-2 space-y-0.5">
-                {!isLiveMode && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setMenuOpen(false);
-                      await resetDemoData();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-slateMuted hover:text-charcoal hover:bg-alabaster transition-colors"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                    <span>Réinitialiser les données démo</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setProfileModalOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-charcoal hover:text-pine hover:bg-pine-soft/60 transition-colors"
+                >
+                  <UserPen className="w-4 h-4 text-pine" />
+                  <span>Personnaliser notre profil</span>
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
                     setMenuOpen(false);
                     await logout();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm text-berry hover:bg-berry-soft transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-berry hover:bg-berry-soft transition-colors"
                 >
                   <LogOut className="w-4 h-4" />
                   <span>Se déconnecter</span>

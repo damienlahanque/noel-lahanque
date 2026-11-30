@@ -1,19 +1,28 @@
-import { INITIAL_SEED_DATA, type LocalDatabaseState, type RawReservation } from '../data/seedData';
-import { normalizeUrl } from '../lib/format';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  DEFAULT_FAMILY_CODE,
+  INITIAL_SEED_DATA,
+  type LocalDatabaseState,
+  type RawReservation,
+} from '../data/seedData';
+import { getCoupleDisplayName, normalizeUrl } from '../lib/format';
+import {
+  getSupabaseClient,
+  isSupabaseConfigured,
+  setSupabaseSessionToken,
+} from '../lib/supabase';
 import type {
   Couple,
   CoupleSummary,
-  CreateCoupleInput,
   Family,
   GiftFormInput,
   GiverGiftDTO,
+  LoginCoupleOption,
   OwnerGiftDTO,
   ShoppingListItem,
+  UpdateProfileInput,
 } from '../types/database';
 
-const STORAGE_KEY = 'noel_en_famille_db_v1';
-const AVATAR_COLORS = ['#1B4332', '#9B2226', '#8C5A2B', '#2D6A4F', '#6B3E26', '#3A5A40'];
+const STORAGE_KEY = 'noel_en_famille_db_v2';
 
 function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -26,6 +35,14 @@ function generateId(): string {
   });
 }
 
+async function hashLocalPassword(coupleId: string, password: string): Promise<string> {
+  const data = new TextEncoder().encode(`${coupleId}::${password}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 function readLocalDb(): LocalDatabaseState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -33,7 +50,9 @@ function readLocalDb(): LocalDatabaseState {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SEED_DATA));
       return structuredClone(INITIAL_SEED_DATA);
     }
-    return JSON.parse(raw) as LocalDatabaseState;
+    const parsed = JSON.parse(raw) as LocalDatabaseState;
+    if (!parsed.credentials) parsed.credentials = {};
+    return parsed;
   } catch {
     return structuredClone(INITIAL_SEED_DATA);
   }
@@ -44,7 +63,6 @@ function writeLocalDb(state: LocalDatabaseState): void {
 }
 
 function sanitizeOwnerGift(gift: OwnerGiftDTO): OwnerGiftDTO {
-  // Filtrage DTO explicite : garantit qu'aucun champ de réservation ne fuit vers le propriétaire.
   return {
     id: gift.id,
     couple_id: gift.couple_id,
@@ -68,11 +86,175 @@ function parsePriceInput(raw: string): number | null {
 
 export const wishlistService = {
   isLiveMode(): boolean {
-    return isSupabaseConfigured && supabase !== null;
+    return isSupabaseConfigured;
   },
 
   resetDemoData(): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_SEED_DATA));
+  },
+
+  // --------------------------------------------------------------------------
+  // AUTHENTIFICATION PAR COUPLE (SANS E-MAIL, MOT DE PASSE HACHÉ)
+  // --------------------------------------------------------------------------
+
+  async listCouplesForLogin(inviteCode: string = DEFAULT_FAMILY_CODE): Promise<LoginCoupleOption[]> {
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb.rpc('list_family_couples_for_login', {
+        p_invite_code: inviteCode,
+      });
+      if (error) {
+        throw new Error(
+          'Impossible de charger les couples du foyer. Vérifiez que le script SQL 002 a bien été exécuté dans Supabase.'
+        );
+      }
+      return (data ?? []) as LoginCoupleOption[];
+    }
+
+    const db = readLocalDb();
+    return db.couples.map((c) => ({
+      id: c.id,
+      family_id: c.family_id,
+      family_name: db.family.name,
+      couple_name: c.couple_name,
+      nickname: c.nickname,
+      partner_1_name: c.partner_1_name,
+      partner_2_name: c.partner_2_name,
+      avatar_color: c.avatar_color,
+      has_password: Boolean(db.credentials[c.id]),
+    }));
+  },
+
+  async activateCouplePassword(
+    coupleId: string,
+    password: string,
+    nickname?: string
+  ): Promise<{ token: string; couple: Couple }> {
+    const cleanPassword = password.trim();
+    if (cleanPassword.length < 4) {
+      throw new Error('Le mot de passe doit contenir au moins 4 caractères.');
+    }
+
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb.rpc('activate_couple_password', {
+        p_couple_id: coupleId,
+        p_password: cleanPassword,
+        p_nickname: nickname?.trim() || null,
+      });
+      if (error || !data) {
+        throw new Error(error?.message || "Impossible d'activer ce couple.");
+      }
+      const payload = data as { token: string; couple: Couple };
+      setSupabaseSessionToken(payload.token);
+      return payload;
+    }
+
+    const db = readLocalDb();
+    if (db.credentials[coupleId]) {
+      throw new Error(
+        'Ce couple a déjà défini son mot de passe. Demandez-le à votre partenaire pour vous connecter.'
+      );
+    }
+    const couple = db.couples.find((c) => c.id === coupleId);
+    if (!couple) throw new Error('Couple introuvable.');
+
+    db.credentials[coupleId] = await hashLocalPassword(coupleId, cleanPassword);
+    if (nickname?.trim()) {
+      couple.nickname = nickname.trim();
+    }
+    writeLocalDb(db);
+    return { token: `local:${coupleId}`, couple };
+  },
+
+  async loginCoupleWithPassword(
+    coupleId: string,
+    password: string
+  ): Promise<{ token: string; couple: Couple }> {
+    const cleanPassword = password.trim();
+    if (!cleanPassword) {
+      throw new Error('Veuillez saisir le mot de passe du couple.');
+    }
+
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb.rpc('login_couple_with_password', {
+        p_couple_id: coupleId,
+        p_password: cleanPassword,
+      });
+      if (error || !data) {
+        throw new Error(error?.message || 'Mot de passe incorrect.');
+      }
+      const payload = data as { token: string; couple: Couple };
+      setSupabaseSessionToken(payload.token);
+      return payload;
+    }
+
+    const db = readLocalDb();
+    const storedHash = db.credentials[coupleId];
+    if (!storedHash) {
+      throw new Error("Ce couple n'a pas encore défini de mot de passe.");
+    }
+    const candidateHash = await hashLocalPassword(coupleId, cleanPassword);
+    if (candidateHash !== storedHash) {
+      throw new Error('Mot de passe incorrect. Vérifiez auprès de votre partenaire !');
+    }
+    const couple = db.couples.find((c) => c.id === coupleId);
+    if (!couple) throw new Error('Couple introuvable.');
+    return { token: `local:${coupleId}`, couple };
+  },
+
+  async restoreSession(token: string): Promise<Couple | null> {
+    const sb = getSupabaseClient();
+    if (sb) {
+      setSupabaseSessionToken(token);
+      const authedClient = getSupabaseClient();
+      if (!authedClient) return null;
+      const { data, error } = await authedClient.rpc('get_session_couple');
+      if (error || !data) {
+        setSupabaseSessionToken(null);
+        return null;
+      }
+      return data as Couple;
+    }
+
+    if (!token.startsWith('local:')) return null;
+    const coupleId = token.slice('local:'.length);
+    const db = readLocalDb();
+    return db.couples.find((c) => c.id === coupleId) ?? null;
+  },
+
+  async logoutSession(): Promise<void> {
+    const sb = getSupabaseClient();
+    if (sb) {
+      try {
+        await sb.rpc('logout_couple_session');
+      } finally {
+        setSupabaseSessionToken(null);
+      }
+    }
+  },
+
+  async updateCoupleProfile(coupleId: string, input: UpdateProfileInput): Promise<Couple> {
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb.rpc('update_couple_profile', {
+        p_nickname: input.nickname.trim() || null,
+        p_avatar_color: input.avatar_color,
+      });
+      if (error || !data) {
+        throw new Error(error?.message || 'Impossible de mettre à jour le profil.');
+      }
+      return data as Couple;
+    }
+
+    const db = readLocalDb();
+    const couple = db.couples.find((c) => c.id === coupleId);
+    if (!couple) throw new Error('Couple introuvable.');
+    couple.nickname = input.nickname.trim() || null;
+    couple.avatar_color = input.avatar_color || couple.avatar_color;
+    writeLocalDb(db);
+    return { ...couple };
   },
 
   // --------------------------------------------------------------------------
@@ -83,8 +265,9 @@ export const wishlistService = {
     family: Family;
     couples: CoupleSummary[];
   }> {
-    if (this.isLiveMode() && supabase) {
-      const { data: me, error: meError } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data: me, error: meError } = await sb
         .from('couples')
         .select('family_id')
         .eq('id', currentCoupleId)
@@ -92,9 +275,9 @@ export const wishlistService = {
       if (meError || !me) throw new Error('Impossible de charger votre foyer.');
 
       const [familyRes, couplesRes, giftsRes] = await Promise.all([
-        supabase.from('families').select('*').eq('id', me.family_id).single(),
-        supabase.from('couples').select('*').eq('family_id', me.family_id).order('created_at', { ascending: true }),
-        supabase.from('gifts').select('id, couple_id'),
+        sb.from('families').select('*').eq('id', me.family_id).single(),
+        sb.from('couples').select('*').eq('family_id', me.family_id).order('created_at', { ascending: true }),
+        sb.from('gifts').select('id, couple_id'),
       ]);
 
       if (familyRes.error || !familyRes.data) throw new Error('Famille introuvable.');
@@ -127,43 +310,14 @@ export const wishlistService = {
     return { family: db.family, couples };
   },
 
-  async listDemoCouples(): Promise<Couple[]> {
-    const db = readLocalDb();
-    return db.couples;
-  },
-
-  async createDemoCouple(input: CreateCoupleInput): Promise<Couple> {
-    const db = readLocalDb();
-    const normalizedEmail = input.email.trim().toLowerCase();
-    const existing = db.couples.find((c) => c.email.toLowerCase() === normalizedEmail);
-    if (existing) {
-      throw new Error('Un foyer utilise déjà cette adresse e-mail.');
-    }
-
-    const newCouple: Couple = {
-      id: generateId(),
-      family_id: db.family.id,
-      couple_name: input.couple_name.trim(),
-      partner_1_name: input.partner_1_name.trim(),
-      partner_2_name: input.partner_2_name?.trim() || null,
-      email: normalizedEmail,
-      avatar_color: AVATAR_COLORS[db.couples.length % AVATAR_COLORS.length],
-      created_at: new Date().toISOString(),
-    };
-
-    db.couples.push(newCouple);
-    writeLocalDb(db);
-    return newCouple;
-  },
-
   // --------------------------------------------------------------------------
   // VUE PROPRIÉTAIRE (ANTI-SPOILER STRICT : ZÉRO DONNÉE DE RÉSERVATION)
   // --------------------------------------------------------------------------
 
   async getOwnerWishlist(ownerCoupleId: string): Promise<OwnerGiftDTO[]> {
-    if (this.isLiveMode() && supabase) {
-      // Requête uniquement sur `gifts` — la table `reservations` n'est jamais interrogée.
-      const { data, error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb
         .from('gifts')
         .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
         .eq('couple_id', ownerCoupleId)
@@ -195,8 +349,9 @@ export const wishlistService = {
       is_favorite: input.is_favorite,
     };
 
-    if (this.isLiveMode() && supabase) {
-      const { data, error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb
         .from('gifts')
         .insert(payload)
         .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
@@ -227,8 +382,9 @@ export const wishlistService = {
       is_favorite: input.is_favorite,
     };
 
-    if (this.isLiveMode() && supabase) {
-      const { data, error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data, error } = await sb
         .from('gifts')
         .update(patch)
         .eq('id', giftId)
@@ -249,8 +405,9 @@ export const wishlistService = {
   },
 
   async toggleGiftFavorite(ownerCoupleId: string, giftId: string, isFavorite: boolean): Promise<void> {
-    if (this.isLiveMode() && supabase) {
-      const { error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb
         .from('gifts')
         .update({ is_favorite: isFavorite })
         .eq('id', giftId)
@@ -268,8 +425,9 @@ export const wishlistService = {
   },
 
   async deleteGift(ownerCoupleId: string, giftId: string): Promise<void> {
-    if (this.isLiveMode() && supabase) {
-      const { error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb
         .from('gifts')
         .delete()
         .eq('id', giftId)
@@ -289,30 +447,30 @@ export const wishlistService = {
   // --------------------------------------------------------------------------
 
   async getOtherCoupleWishlist(targetCoupleId: string, viewerCoupleId: string): Promise<GiverGiftDTO[]> {
-    // Garde-fou métier (Règle #3) : impossible de demander la vue Offreur pour sa propre liste.
     if (targetCoupleId === viewerCoupleId) {
       throw new Error('Accès refusé : utilisez la vue propriétaire pour votre propre liste.');
     }
 
-    if (this.isLiveMode() && supabase) {
+    const sb = getSupabaseClient();
+    if (sb) {
       const [giftsRes, reservationsRes, couplesRes] = await Promise.all([
-        supabase
+        sb
           .from('gifts')
           .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at')
           .eq('couple_id', targetCoupleId)
           .order('is_favorite', { ascending: false })
           .order('created_at', { ascending: false }),
-        supabase
+        sb
           .from('reservations')
           .select('id, gift_id, reserved_by_couple_id, is_purchased, created_at'),
-        supabase.from('couples').select('id, couple_name'),
+        sb.from('couples').select('id, couple_name, nickname'),
       ]);
 
       if (giftsRes.error) throw new Error('Impossible de charger cette liste.');
 
       const coupleNameById = new Map<string, string>();
-      for (const c of couplesRes.data ?? []) {
-        coupleNameById.set(c.id, c.couple_name);
+      for (const c of (couplesRes.data ?? []) as Array<Pick<Couple, 'id' | 'couple_name' | 'nickname'>>) {
+        coupleNameById.set(c.id, getCoupleDisplayName(c));
       }
 
       const reservationByGift = new Map<string, RawReservation>();
@@ -341,7 +499,7 @@ export const wishlistService = {
     }
 
     const db = readLocalDb();
-    const coupleNameById = new Map(db.couples.map((c) => [c.id, c.couple_name]));
+    const coupleNameById = new Map(db.couples.map((c) => [c.id, getCoupleDisplayName(c)]));
     const reservationByGift = new Map(db.reservations.map((r) => [r.gift_id, r]));
 
     return db.gifts
@@ -375,8 +533,9 @@ export const wishlistService = {
   // --------------------------------------------------------------------------
 
   async reserveGift(giftId: string, viewerCoupleId: string): Promise<void> {
-    if (this.isLiveMode() && supabase) {
-      const { error } = await supabase.from('reservations').insert({
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb.from('reservations').insert({
         gift_id: giftId,
         reserved_by_couple_id: viewerCoupleId,
         is_purchased: false,
@@ -413,8 +572,9 @@ export const wishlistService = {
   },
 
   async cancelReservation(giftId: string, viewerCoupleId: string): Promise<void> {
-    if (this.isLiveMode() && supabase) {
-      const { error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb
         .from('reservations')
         .delete()
         .eq('gift_id', giftId)
@@ -436,8 +596,9 @@ export const wishlistService = {
     viewerCoupleId: string,
     isPurchased: boolean
   ): Promise<void> {
-    if (this.isLiveMode() && supabase) {
-      const { error } = await supabase
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { error } = await sb
         .from('reservations')
         .update({ is_purchased: isPurchased })
         .eq('id', reservationId)
@@ -458,22 +619,25 @@ export const wishlistService = {
   },
 
   async getMyShoppingList(viewerCoupleId: string): Promise<ShoppingListItem[]> {
-    if (this.isLiveMode() && supabase) {
+    const sb = getSupabaseClient();
+    if (sb) {
       const [reservationsRes, giftsRes, couplesRes] = await Promise.all([
-        supabase
+        sb
           .from('reservations')
           .select('id, gift_id, reserved_by_couple_id, is_purchased, created_at')
           .eq('reserved_by_couple_id', viewerCoupleId)
           .order('created_at', { ascending: false }),
-        supabase
+        sb
           .from('gifts')
           .select('id, couple_id, recipient_type, title, description, url, price, is_favorite, created_at'),
-        supabase.from('couples').select('*'),
+        sb.from('couples').select('*'),
       ]);
 
       if (reservationsRes.error) throw new Error('Impossible de charger vos réservations.');
 
-      const giftsById = new Map((giftsRes.data ?? []).map((g) => [g.id, sanitizeOwnerGift(g as OwnerGiftDTO)]));
+      const giftsById = new Map(
+        (giftsRes.data ?? []).map((g) => [g.id, sanitizeOwnerGift(g as OwnerGiftDTO)])
+      );
       const couplesById = new Map((couplesRes.data ?? []).map((c) => [c.id, c as Couple]));
 
       const items: ShoppingListItem[] = [];

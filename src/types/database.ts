@@ -11,11 +11,24 @@ export interface Couple {
   id: string;
   family_id: string;
   couple_name: string;
+  nickname: string | null;
   partner_1_name: string;
   partner_2_name: string | null;
-  email: string;
+  email: string | null;
   avatar_color: string;
   created_at: string;
+}
+
+export interface LoginCoupleOption {
+  id: string;
+  family_id: string;
+  family_name: string;
+  couple_name: string;
+  nickname: string | null;
+  partner_1_name: string;
+  partner_2_name: string | null;
+  avatar_color: string;
+  has_password: boolean;
 }
 
 export interface CoupleSummary extends Couple {
@@ -76,13 +89,9 @@ export interface GiftFormInput {
   is_favorite: boolean;
 }
 
-export interface CreateCoupleInput {
-  couple_name: string;
-  partner_1_name: string;
-  partner_2_name?: string;
-  email: string;
-  password?: string;
-  invite_code?: string;
+export interface UpdateProfileInput {
+  nickname: string;
+  avatar_color: string;
 }
 
 export interface ToastMessage {

@@ -8,7 +8,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatPrice, getCoupleInitials } from '../../lib/format';
+import { formatPrice, getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
 
 export const FamilyDashboard: React.FC = () => {
   const { currentCouple, family, couples, shoppingList, navigate } = useApp();
@@ -34,7 +34,7 @@ export const FamilyDashboard: React.FC = () => {
             <span>{family?.name ?? 'Espace familial'} · Noël 2026</span>
           </div>
           <h1 className="font-serif text-2xl sm:text-4xl font-semibold text-pine tracking-tight">
-            Bonjour {currentCouple.couple_name}
+            Bonjour {getCoupleDisplayName(currentCouple)}
           </h1>
           <p className="mt-1 sm:mt-1.5 text-sm text-slateMuted">
             Consultez les listes de vos proches et préparez vos cadeaux en toute sérénité.
@@ -160,12 +160,14 @@ export const FamilyDashboard: React.FC = () => {
                     </div>
 
                     <h3 className="font-serif text-xl font-semibold text-pine mt-4 group-hover:text-pine-light transition-colors">
-                      {couple.couple_name}
+                      {getCoupleDisplayName(couple)}
                     </h3>
                     <p className="text-xs text-slateMuted mt-0.5">
-                      {couple.partner_2_name
-                        ? `${couple.partner_1_name} & ${couple.partner_2_name}`
-                        : couple.partner_1_name}
+                      {couple.nickname
+                        ? couple.couple_name
+                        : couple.partner_2_name
+                          ? `${couple.partner_1_name} & ${couple.partner_2_name}`
+                          : couple.partner_1_name}
                     </p>
                   </div>
 

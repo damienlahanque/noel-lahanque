@@ -13,6 +13,7 @@ import { wishlistService } from '../../services/wishlistService';
 import {
   extractDomain,
   formatPrice,
+  getCoupleDisplayName,
   getCoupleInitials,
   getRecipientLabel,
 } from '../../lib/format';
@@ -205,7 +206,7 @@ export const ShoppingListView: React.FC = () => {
                   </span>
                   <div>
                     <h2 className="font-serif text-lg font-semibold text-pine group-hover:underline">
-                      {group.couple.couple_name}
+                      {getCoupleDisplayName(group.couple)}
                     </h2>
                     <p className="text-xs text-slateMuted">
                       {group.items.length} {group.items.length > 1 ? 'cadeaux' : 'cadeau'}

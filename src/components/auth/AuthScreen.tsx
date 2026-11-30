@@ -1,54 +1,72 @@
 import React, { useState } from 'react';
-import { TreePine, Sparkles, Mail, Lock, ArrowRight, UserPlus, ShieldCheck } from 'lucide-react';
+import {
+  TreePine,
+  Sparkles,
+  Lock,
+  KeyRound,
+  ArrowLeft,
+  ArrowRight,
+  ShieldCheck,
+  Smartphone,
+  Eye,
+  EyeOff,
+  RefreshCw,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { getCoupleInitials } from '../../lib/format';
-
-type AuthMode = 'login' | 'magic' | 'register';
+import { getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
+import type { LoginCoupleOption } from '../../types/database';
 
 export const AuthScreen: React.FC = () => {
   const {
-    isLiveMode,
-    demoCouples,
-    loginAsDemoCouple,
-    loginWithEmailPassword,
-    loginWithMagicLink,
-    registerCouple,
+    loginCouples,
+    loginError,
+    inviteCode,
+    activateCouple,
+    loginCouple,
+    refreshLoginCouples,
   } = useApp();
 
-  const [mode, setMode] = useState<AuthMode>('login');
-  const [email, setEmail] = useState('');
+  const [selectedCouple, setSelectedCouple] = useState<LoginCoupleOption | null>(null);
   const [password, setPassword] = useState('');
-  const [coupleName, setCoupleName] = useState('');
-  const [partner1, setPartner1] = useState('');
-  const [partner2, setPartner2] = useState('');
-  const [inviteCode, setInviteCode] = useState('NOEL-BULTEL-2026');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [nickname, setNickname] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const familyName = loginCouples[0]?.family_name ?? 'Famille Bultel';
+
+  const handleSelectCouple = (couple: LoginCoupleOption) => {
+    setSelectedCouple(couple);
+    setPassword('');
+    setConfirmPassword('');
+    setNickname(couple.nickname ?? '');
+    setShowPassword(false);
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedCouple) return;
     setError(null);
+
+    if (!selectedCouple.has_password) {
+      if (password.trim().length < 4) {
+        setError('Choisissez un mot de passe d’au moins 4 caractères.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Les deux mots de passe ne correspondent pas.');
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
-      if (mode === 'login') {
-        await loginWithEmailPassword(email, password);
-      } else if (mode === 'magic') {
-        await loginWithMagicLink(email);
+      if (selectedCouple.has_password) {
+        await loginCouple(selectedCouple.id, password);
       } else {
-        if (!partner1.trim()) {
-          throw new Error('Veuillez renseigner au moins le premier prénom.');
-        }
-        const computedCoupleName =
-          coupleName.trim() ||
-          (partner2.trim() ? `${partner1.trim()} & ${partner2.trim()}` : partner1.trim());
-        await registerCouple({
-          couple_name: computedCoupleName,
-          partner_1_name: partner1.trim(),
-          partner_2_name: partner2.trim() || undefined,
-          email,
-          password,
-          invite_code: inviteCode,
-        });
+        await activateCouple(selectedCouple.id, password, nickname);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue.');
@@ -65,247 +83,244 @@ export const AuthScreen: React.FC = () => {
           <div className="inline-flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-pine text-alabaster shadow-md mb-3 sm:mb-4">
             <TreePine className="w-6 h-6 sm:w-7 sm:h-7" />
           </div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-gold mb-1">
+            {familyName}
+          </p>
           <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-pine tracking-tight">
             Noël en Famille
           </h1>
-          <p className="mt-1.5 sm:mt-2 text-sm text-slateMuted max-w-sm mx-auto leading-relaxed">
-            Partagez vos envies de cadeaux par couple et réservez en toute discrétion, sans jamais
-            gâcher la surprise.
+          <p className="mt-1.5 text-sm text-slateMuted max-w-sm mx-auto leading-relaxed">
+            Sélectionnez votre couple pour accéder à vos listes de cadeaux secrètes.
           </p>
         </div>
 
-        {/* Accès rapide Démo (si Supabase n'est pas configuré) */}
-        {!isLiveMode && demoCouples.length > 0 && (
-          <div className="card-surface p-5 mb-5">
-            <div className="flex items-center justify-between gap-2 mb-3">
+        {/* Étape 1 : Choix du couple */}
+        {!selectedCouple ? (
+          <div className="card-surface p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-2 mb-4">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-gold" />
                 <h2 className="font-sans text-sm font-semibold text-charcoal">
-                  Accès rapide — Famille Bultel
+                  Qui êtes-vous ?
                 </h2>
               </div>
-              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-soft text-gold border border-gold/30">
-                Mode démo
+              <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-full bg-alabaster text-slateMuted border border-gold/25">
+                {inviteCode}
               </span>
             </div>
-            <p className="text-xs text-slateMuted mb-3.5">
-              Choisissez un foyer pour tester immédiatement l’application et vérifier le système
-              anti-spoiler :
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {demoCouples.map((couple) => (
+
+            {loginError ? (
+              <div className="p-4 rounded-xl bg-berry-soft border border-berry/20 text-xs text-berry space-y-3">
+                <p className="font-medium leading-relaxed">{loginError}</p>
                 <button
-                  key={couple.id}
                   type="button"
-                  onClick={() => void loginAsDemoCouple(couple.id)}
-                  className="group flex items-center gap-3 p-3 min-h-[56px] rounded-xl border border-gold/25 bg-alabaster/60 hover:bg-pine-soft/70 hover:border-pine/30 active:scale-[0.99] text-left transition-all"
+                  onClick={() => void refreshLoginCouples()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-berry text-white font-medium"
                 >
-                  <span
-                    className="w-9 h-9 rounded-full text-white text-xs font-semibold flex items-center justify-center shrink-0 shadow-sm"
-                    style={{ backgroundColor: couple.avatar_color }}
-                  >
-                    {getCoupleInitials(couple)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-serif text-sm font-semibold text-pine truncate">
-                      {couple.couple_name}
-                    </p>
-                    <p className="text-[11px] text-slateMuted truncate">
-                      {couple.partner_2_name
-                        ? `${couple.partner_1_name} & ${couple.partner_2_name}`
-                        : couple.partner_1_name}
-                    </p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-slateMuted group-hover:text-pine group-hover:translate-x-0.5 transition-all shrink-0" />
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Réessayer</span>
                 </button>
-              ))}
+              </div>
+            ) : loginCouples.length === 0 ? (
+              <div className="p-6 text-center text-sm text-slateMuted">
+                Aucun couple trouvé pour ce foyer.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {loginCouples.map((couple) => {
+                  const displayName = getCoupleDisplayName(couple);
+                  const hasNickname = Boolean(couple.nickname?.trim());
+                  return (
+                    <button
+                      key={couple.id}
+                      type="button"
+                      onClick={() => handleSelectCouple(couple)}
+                      className="w-full group flex items-center gap-3.5 p-3.5 min-h-[68px] rounded-2xl border border-gold/25 bg-alabaster/60 hover:bg-pine-soft/70 hover:border-pine/35 active:scale-[0.99] text-left transition-all"
+                    >
+                      <span
+                        className="w-11 h-11 rounded-2xl text-white text-xs font-semibold flex items-center justify-center shrink-0 shadow-sm"
+                        style={{ backgroundColor: couple.avatar_color }}
+                      >
+                        {getCoupleInitials(couple)}
+                      </span>
+
+                      <div className="min-w-0 flex-1">
+                        <p className="font-serif text-base font-semibold text-pine truncate">
+                          {displayName}
+                        </p>
+                        {hasNickname && (
+                          <p className="text-[11px] text-slateMuted truncate">
+                            {couple.couple_name}
+                          </p>
+                        )}
+                        <div className="mt-1">
+                          {couple.has_password ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slateMuted">
+                              <Lock className="w-3 h-3 text-pine" />
+                              Mot de passe configuré
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gold">
+                              <KeyRound className="w-3 h-3" />
+                              Première connexion · À activer
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <ArrowRight className="w-4 h-4 text-slateMuted group-hover:text-pine group-hover:translate-x-0.5 transition-all shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="mt-5 pt-4 border-t border-gold/20 flex items-center gap-2 text-xs text-slateMuted">
+              <Smartphone className="w-4 h-4 text-pine shrink-0" />
+              <span>
+                Une fois connecté, votre téléphone retient automatiquement votre session.
+              </span>
             </div>
           </div>
-        )}
-
-        {/* Carte Connexion / Inscription */}
-        <div className="card-surface p-6">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-alabaster border border-gold/20 mb-5">
+        ) : (
+          /* Étape 2 : Activation (1re fois) ou Connexion par mot de passe */
+          <div className="card-surface p-5 sm:p-6">
             <button
               type="button"
               onClick={() => {
-                setMode('login');
+                setSelectedCouple(null);
                 setError(null);
               }}
-              className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
-                mode === 'login'
-                  ? 'bg-white text-pine shadow-sm'
-                  : 'text-slateMuted hover:text-charcoal'
-              }`}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slateMuted hover:text-pine mb-4 transition-colors"
             >
-              Connexion
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Changer de couple</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('magic');
-                setError(null);
-              }}
-              className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
-                mode === 'magic'
-                  ? 'bg-white text-pine shadow-sm'
-                  : 'text-slateMuted hover:text-charcoal'
-              }`}
-            >
-              Lien magique
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('register');
-                setError(null);
-              }}
-              className={`flex-1 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all ${
-                mode === 'register'
-                  ? 'bg-white text-pine shadow-sm'
-                  : 'text-slateMuted hover:text-charcoal'
-              }`}
-            >
-              Nouveau foyer
-            </button>
-          </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'register' && (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-charcoal mb-1.5">
-                      Prénom 1 *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={partner1}
-                      onChange={(e) => setPartner1(e.target.value)}
-                      placeholder="Ex : Claire"
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-charcoal mb-1.5">
-                      Prénom 2 <span className="text-slateMuted font-normal">(optionnel)</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={partner2}
-                      onChange={(e) => setPartner2(e.target.value)}
-                      placeholder="Ex : Antoine"
-                      className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
-                    />
-                  </div>
-                </div>
+            <div className="flex items-center gap-3.5 mb-5">
+              <span
+                className="w-12 h-12 rounded-2xl text-white text-sm font-semibold flex items-center justify-center shrink-0 shadow-sm"
+                style={{ backgroundColor: selectedCouple.avatar_color }}
+              >
+                {getCoupleInitials(selectedCouple)}
+              </span>
+              <div className="min-w-0">
+                <h2 className="font-serif text-xl font-semibold text-pine truncate">
+                  {getCoupleDisplayName(selectedCouple)}
+                </h2>
+                <p className="text-xs text-slateMuted">
+                  {selectedCouple.has_password
+                    ? 'Entrez le mot de passe du couple'
+                    : 'Première connexion · Créez votre mot de passe'}
+                </p>
+              </div>
+            </div>
 
+            {!selectedCouple.has_password ? (
+              <div className="mb-4 p-3 rounded-xl bg-pine-soft/70 border border-pine/15 text-xs text-pine leading-relaxed">
+                Choisissez un mot de passe simple et partagez-le avec votre partenaire pour qu’il ou
+                elle puisse se connecter depuis son téléphone (personne d’autre ne pourra tricher !).
+              </div>
+            ) : (
+              <div className="mb-4 p-3 rounded-xl bg-gold-soft/80 border border-gold/30 text-xs text-charcoal/85 leading-relaxed">
+                Votre partenaire a déjà activé ce foyer. Demandez-lui le mot de passe du couple pour
+                vous connecter sur cet appareil.
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {!selectedCouple.has_password && (
                 <div>
                   <label className="block text-xs font-medium text-charcoal mb-1.5">
-                    Nom affiché du foyer{' '}
-                    <span className="text-slateMuted font-normal">(optionnel)</span>
+                    Surnom du couple{' '}
+                    <span className="text-slateMuted font-normal">(optionnel, modifiable ensuite)</span>
                   </label>
                   <input
                     type="text"
-                    value={coupleName}
-                    onChange={(e) => setCoupleName(e.target.value)}
-                    placeholder={
-                      partner1 && partner2
-                        ? `${partner1} & ${partner2}`
-                        : partner1 || 'Ex : Maman & Papa'
-                    }
-                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    placeholder={`Ex : Team Raclette, ou laisser « ${selectedCouple.couple_name} »`}
+                    className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
                   />
                 </div>
-              </>
-            )}
+              )}
 
-            <div>
-              <label className="block text-xs font-medium text-charcoal mb-1.5">
-                Adresse e-mail du couple
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slateMuted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="camille.lucas@exemple.fr"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
-                />
-              </div>
-            </div>
-
-            {mode !== 'magic' && (
               <div>
                 <label className="block text-xs font-medium text-charcoal mb-1.5">
-                  Mot de passe
+                  {selectedCouple.has_password
+                    ? 'Mot de passe du couple'
+                    : 'Créer le mot de passe du couple (min. 4 caractères)'}
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slateMuted absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="password"
-                    required={isLiveMode}
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoFocus
+                    minLength={selectedCouple.has_password ? 1 : 4}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
+                    className="w-full pl-10 pr-11 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? 'Masquer' : 'Afficher'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slateMuted hover:text-charcoal"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
-            )}
 
-            {mode === 'register' && isLiveMode && (
-              <div>
-                <label className="block text-xs font-medium text-charcoal mb-1.5">
-                  Code d’invitation familial
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
-                />
-              </div>
-            )}
-
-            {error && (
-              <div className="p-3 rounded-xl bg-berry-soft border border-berry/20 text-xs text-berry font-medium">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-pine hover:bg-pine-light disabled:opacity-60 text-white text-sm font-medium shadow-sm transition-colors"
-            >
-              {mode === 'register' ? (
-                <>
-                  <UserPlus className="w-4 h-4" />
-                  <span>{submitting ? 'Création...' : 'Créer notre espace couple'}</span>
-                </>
-              ) : mode === 'magic' ? (
-                <>
-                  <Mail className="w-4 h-4" />
-                  <span>{submitting ? 'Envoi...' : 'Recevoir un lien de connexion'}</span>
-                </>
-              ) : (
-                <>
-                  <span>{submitting ? 'Connexion...' : 'Se connecter'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
+              {!selectedCouple.has_password && (
+                <div>
+                  <label className="block text-xs font-medium text-charcoal mb-1.5">
+                    Confirmer le mot de passe
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slateMuted absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={4}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-10 pr-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
+                    />
+                  </div>
+                </div>
               )}
-            </button>
-          </form>
-        </div>
+
+              {error && (
+                <div className="p-3 rounded-xl bg-berry-soft border border-berry/20 text-xs text-berry font-medium">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[46px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-pine hover:bg-pine-light active:scale-[0.99] disabled:opacity-60 text-white text-sm font-medium shadow-sm transition-all"
+              >
+                <span>
+                  {submitting
+                    ? 'Connexion...'
+                    : selectedCouple.has_password
+                      ? 'Se connecter'
+                      : 'Activer et accéder aux listes'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        )}
 
         <div className="mt-5 flex items-center justify-center gap-2 text-xs text-slateMuted">
-          <ShieldCheck className="w-4 h-4 text-pine" />
-          <span>Garanti 100 % anti-spoiler : vos réservations restent secrètes.</span>
+          <ShieldCheck className="w-4 h-4 text-pine shrink-0" />
+          <span>Mot de passe chiffré · Réservations 100 % anti-spoiler.</span>
         </div>
       </div>
     </div>

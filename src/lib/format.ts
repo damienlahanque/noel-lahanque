@@ -1,4 +1,4 @@
-import type { Couple, RecipientType } from '../types/database';
+import type { Couple, LoginCoupleOption, RecipientType } from '../types/database';
 
 /**
  * Formate un prix en euros selon les conventions françaises (ex: "89 €" ou "54,90 €").
@@ -20,7 +20,8 @@ export function formatPrice(price: number | null | undefined): string | null {
 export function extractDomain(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
-    const normalized = url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`;
+    const normalized =
+      url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`;
     const parsed = new URL(normalized);
     return parsed.hostname.replace(/^www\./, '');
   } catch {
@@ -39,6 +40,15 @@ export function normalizeUrl(url: string): string | null {
 }
 
 /**
+ * Retourne le nom principal affiché d'un couple (surnom s'il existe, sinon couple_name).
+ */
+export function getCoupleDisplayName(
+  couple: Pick<Couple | LoginCoupleOption, 'couple_name' | 'nickname'>
+): string {
+  return couple.nickname?.trim() || couple.couple_name;
+}
+
+/**
  * Retourne le libellé français d'une catégorie destinataire pour un couple donné.
  */
 export function getRecipientLabel(couple: Couple, type: RecipientType): string {
@@ -48,14 +58,18 @@ export function getRecipientLabel(couple: Couple, type: RecipientType): string {
     case 'partner_1':
       return `Pour ${couple.partner_1_name}`;
     case 'partner_2':
-      return couple.partner_2_name ? `Pour ${couple.partner_2_name}` : `Pour ${couple.partner_1_name}`;
+      return couple.partner_2_name
+        ? `Pour ${couple.partner_2_name}`
+        : `Pour ${couple.partner_1_name}`;
   }
 }
 
 /**
  * Retourne les initiales d'un couple pour son médaillon avatar.
  */
-export function getCoupleInitials(couple: Couple): string {
+export function getCoupleInitials(
+  couple: Pick<Couple | LoginCoupleOption, 'partner_1_name' | 'partner_2_name'>
+): string {
   const first = couple.partner_1_name.trim().charAt(0).toUpperCase();
   const second = couple.partner_2_name?.trim().charAt(0).toUpperCase();
   return second ? `${first}&${second}` : first;

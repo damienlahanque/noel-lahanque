@@ -3,7 +3,7 @@ import { ArrowLeft, Gift, EyeOff, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { wishlistService } from '../../services/wishlistService';
 import type { GiverGiftDTO } from '../../types/database';
-import { getCoupleInitials } from '../../lib/format';
+import { getCoupleDisplayName, getCoupleInitials } from '../../lib/format';
 import { RecipientTabs, type RecipientFilter } from './RecipientTabs';
 import { GiverGiftCard } from './GiftCard';
 
@@ -139,7 +139,7 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
             </span>
             <div>
               <h1 className="font-serif text-3xl sm:text-4xl font-semibold text-pine tracking-tight">
-                {targetCouple.couple_name}
+                {getCoupleDisplayName(targetCouple)}
               </h1>
               <p className="text-sm text-slateMuted mt-0.5">
                 {availableCount}{' '}
@@ -177,7 +177,7 @@ export const OtherWishlistView: React.FC<OtherWishlistViewProps> = ({ targetCoup
       <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-gold-soft/80 border border-gold/30 text-xs text-charcoal/80">
         <EyeOff className="w-4 h-4 text-gold shrink-0" />
         <span>
-          <strong>{targetCouple.couple_name}</strong> ne peuvent rien voir de vos réservations. Les
+          <strong>{getCoupleDisplayName(targetCouple)}</strong> ne peuvent rien voir de vos réservations. Les
           autres couples voient qui a réservé pour éviter les doublons.
         </span>
       </div>

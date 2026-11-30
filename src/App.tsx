@@ -8,6 +8,7 @@ import { FamilyDashboard } from './components/dashboard/FamilyDashboard';
 import { MyWishlistView } from './components/wishlist/MyWishlistView';
 import { OtherWishlistView } from './components/wishlist/OtherWishlistView';
 import { ShoppingListView } from './components/shopping/ShoppingListView';
+import { ProfileModal } from './components/profile/ProfileModal';
 import { ToastContainer } from './components/ui/ToastContainer';
 
 const AppShell: React.FC = () => {
@@ -47,6 +48,7 @@ const AppShell: React.FC = () => {
       </main>
 
       <MobileTabBar />
+      <ProfileModal />
       <ToastContainer />
     </div>
   );
