@@ -68,14 +68,39 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
     setPreviewInfo(null);
     try {
       const preview = await wishlistService.fetchLinkPreview(url);
-      if (!preview || (!preview.title && !preview.image_url && preview.price === null)) {
-        setPreviewInfo('Aucun aperçu automatique trouvé pour ce site (vous pouvez remplir manuellement).');
+      if (
+        !preview ||
+        (!preview.title && !preview.description && !preview.image_url && preview.price === null)
+      ) {
+        setPreviewInfo(
+          'Ce site bloque l’aperçu automatique : vous pouvez saisir les informations manuellement.'
+        );
         return;
       }
-      if (preview.title && !title.trim()) setTitle(preview.title);
-      if (preview.image_url) setImageUrl(preview.image_url);
-      if (preview.price !== null && !price.trim()) setPrice(String(preview.price));
-      setPreviewInfo('Aperçu récupéré automatiquement !');
+
+      const filled: string[] = [];
+      if (preview.title) {
+        setTitle(preview.title);
+        filled.push('titre');
+      }
+      if (preview.description && !description.trim()) {
+        setDescription(preview.description);
+        filled.push('description');
+      }
+      if (preview.price !== null) {
+        setPrice(String(preview.price));
+        filled.push('prix');
+      }
+      if (preview.image_url) {
+        setImageUrl(preview.image_url);
+        filled.push('photo');
+      }
+
+      setPreviewInfo(
+        filled.length > 0
+          ? `Récupéré automatiquement : ${filled.join(', ')}.`
+          : 'Aperçu récupéré !'
+      );
     } finally {
       setFetchingPreview(false);
     }
@@ -201,7 +226,7 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
                   ) : (
                     <Wand2 className="w-4 h-4" />
                   )}
-                  <span className="hidden sm:inline">Aperçu auto</span>
+                  <span>{fetchingPreview ? 'Analyse...' : 'Aperçu'}</span>
                 </button>
               </div>
               {previewInfo && (

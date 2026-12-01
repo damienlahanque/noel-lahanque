@@ -185,6 +185,40 @@ export const Navbar: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Navigation Mobile en haut (évite tout chevauchement avec le bas d'écran) */}
+      <div className="md:hidden border-t border-gold/20 bg-alabaster/95 px-3 py-2">
+        <nav aria-label="Navigation principale mobile" className="grid grid-cols-3 gap-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const mobileLabel = item.id === 'shopping-list' ? 'Mes achats' : item.label;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className={`flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[40px] rounded-xl text-xs font-medium transition-all active:scale-[0.98] ${
+                  item.active
+                    ? 'bg-pine text-white shadow-sm'
+                    : 'bg-white/90 text-charcoal/80 border border-gold/25 hover:text-pine'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{mobileLabel}</span>
+                {item.badge !== undefined && (
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold leading-none ${
+                      item.active ? 'bg-white/20 text-white' : 'bg-berry-soft text-berry'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
     </header>
   );
 };

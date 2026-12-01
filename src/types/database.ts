@@ -114,6 +114,7 @@ export interface GiftFormInput {
 
 export interface LinkPreviewResult {
   title: string | null;
+  description: string | null;
   image_url: string | null;
   price: number | null;
   domain: string | null;

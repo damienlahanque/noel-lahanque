@@ -3,7 +3,6 @@ import { TreePine } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { Navbar } from './components/layout/Navbar';
-import { MobileTabBar } from './components/layout/MobileTabBar';
 import { FamilyDashboard } from './components/dashboard/FamilyDashboard';
 import { MyWishlistView } from './components/wishlist/MyWishlistView';
 import { OtherWishlistView } from './components/wishlist/OtherWishlistView';
@@ -38,7 +37,7 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen bg-alabaster flex flex-col">
       <Navbar />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 md:pb-14">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-16 md:pb-14">
         {view.type === 'dashboard' && <FamilyDashboard />}
         {view.type === 'my-wishlist' && <MyWishlistView />}
         {view.type === 'couple-wishlist' && (
@@ -47,7 +46,6 @@ const AppShell: React.FC = () => {
         {view.type === 'shopping-list' && <ShoppingListView />}
       </main>
 
-      <MobileTabBar />
       <ProfileModal />
       <ToastContainer />
     </div>
