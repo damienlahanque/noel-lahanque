@@ -238,13 +238,27 @@ function extractFromJsonLd(html: string): {
 }
 
 function extractFallbackPrice(html: string): number | null {
-  // 1. Attributs microdata / data-price / JSON embarqué
+  // 1. Amazon.fr : <span class="a-offscreen">49,99 €</span> ou a-price-whole + a-price-fraction
+  const amazonOffscreen = html.match(
+    /class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:€|&euro;)/i
+  );
+  const amazonOffscreenPrice = parsePositivePrice(amazonOffscreen?.[1]);
+  if (amazonOffscreenPrice !== null) return amazonOffscreenPrice;
+
+  const amazonSplit = html.match(
+    /class=["'][^"']*a-price-whole[^"']*["'][^>]*>\s*(\d{1,5})[\s\S]{0,120}?class=["'][^"']*a-price-fraction[^"']*["'][^>]*>\s*(\d{2})/i
+  );
+  if (amazonSplit?.[1] && amazonSplit?.[2]) {
+    const combined = parsePositivePrice(`${amazonSplit[1]}.${amazonSplit[2]}`);
+    if (combined !== null) return combined;
+  }
+
+  // 2. Attributs microdata / data-price / JSON e-commerce (__NEXT_DATA__, Shopify, PrestaShop...)
   const structuredPatterns = [
     /itemprop=["']price["'][^>]+content=["']([\d\s.,]+)["']/i,
     /content=["']([\d\s.,]+)["'][^>]+itemprop=["']price["']/i,
-    /data-(?:product-)?price=["']([\d\s.,]+)["']/i,
-    /"priceAmount"\s*:\s*"?([\d.,]+)"?/i,
-    /"salePrice"\s*:\s*"?([\d.,]+)"?/i,
+    /data-(?:product-|sale-|current-)?price=["']([\d\s.,]+)["']/i,
+    /"(?:finalPrice|currentPrice|sellingPrice|salePrice|priceAmount|displayPrice|formattedPrice)"\s*:\s*"?([\d\s.,]+)/i,
     /"price"\s*:\s*"?(\d{1,5}(?:[.,]\d{1,2})?)"?/i,
   ];
   for (const regex of structuredPatterns) {
@@ -253,9 +267,20 @@ function extractFallbackPrice(html: string): number | null {
     if (parsed !== null) return parsed;
   }
 
-  // 2. Format européen dans le texte visible ("89,90 €" ou "89 €")
-  const euroMatch = html.match(/(\d{1,4}(?:[.,]\d{2})?)\s*(?:€|&euro;)/i);
-  return parsePositivePrice(euroMatch?.[1]);
+  // 3. Format européen dans le texte visible en évitant les frais de port / promos
+  const euroMatches = html.matchAll(
+    /(.{0,32})(?:(\d{1,4}(?:[.,]\d{2})?)\s*(?:€|&euro;)|(?:€|&euro;|EUR)\s*(\d{1,4}(?:[.,]\d{2})?))/gi
+  );
+  for (const m of euroMatches) {
+    const context = (m[1] ?? '').toLowerCase();
+    if (/livraison|dès|offert|économi|remise|réduction|gratuit|port/.test(context)) {
+      continue;
+    }
+    const parsed = parsePositivePrice(m[2] ?? m[3]);
+    if (parsed !== null && parsed >= 2) return parsed;
+  }
+
+  return null;
 }
 
 export default async (req: Request): Promise<Response> => {
@@ -307,7 +332,7 @@ export default async (req: Request): Promise<Response> => {
       );
     }
 
-    const html = (await res.text()).slice(0, 480_000);
+    const html = (await res.text()).slice(0, 1_200_000);
     const jsonLd = extractFromJsonLd(html);
 
     const rawTitle =
