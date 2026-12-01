@@ -31,6 +31,10 @@ function readInviteCodeFromUrl(): string {
     const params = new URLSearchParams(window.location.search);
     const fromUrl = params.get('famille')?.trim();
     if (fromUrl) return fromUrl;
+
+    const path = window.location.pathname.toLowerCase().replace(/^\/+|\/+$/g, '');
+    if (path === 'lahanque') return 'NOEL-LAHANQUE-2026';
+    if (path === 'bultel') return 'NOEL-BULTEL-2026';
   } catch {
     // ignore
   }

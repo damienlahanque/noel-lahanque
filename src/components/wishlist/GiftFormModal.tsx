@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Heart, Link2, Euro, Sparkles, Wand2, Loader2, Trash2 } from 'lucide-react';
 import type { Couple, GiftFormInput, OwnerGiftDTO, RecipientType } from '../../types/database';
 import { getRecipientLabel } from '../../lib/format';
+import { extractTitleFromUrlSlug, parseSharedProductInput } from '../../lib/urlParser';
 import { wishlistService } from '../../services/wishlistService';
 
 interface GiftFormModalProps {
@@ -62,45 +63,88 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
     ? ['couple', 'partner_1', 'partner_2']
     : ['couple', 'partner_1'];
 
+  const handleUrlInputChange = (rawValue: string) => {
+    // Méthode 1 : si l'utilisateur colle un texte partagé depuis une appli mobile (titre + lien)
+    const parsed = parseSharedProductInput(rawValue);
+    setUrl(parsed.url);
+
+    const autoFilled: string[] = [];
+    if (parsed.extractedTitle && !title.trim()) {
+      setTitle(parsed.extractedTitle);
+      autoFilled.push('titre');
+    }
+    if (parsed.extractedPrice !== null && !price.trim()) {
+      setPrice(String(parsed.extractedPrice));
+      autoFilled.push('prix');
+    }
+    if (autoFilled.length > 0) {
+      setPreviewInfo(`Extrait du partage mobile : ${autoFilled.join(' et ')}.`);
+    }
+  };
+
   const handleFetchPreview = async () => {
     if (!url.trim()) return;
     setFetchingPreview(true);
     setPreviewInfo(null);
     try {
-      const preview = await wishlistService.fetchLinkPreview(url);
-      if (
-        !preview ||
-        (!preview.title && !preview.description && !preview.image_url && preview.price === null)
-      ) {
+      const parsed = parseSharedProductInput(url);
+      const cleanUrl = parsed.url;
+      if (cleanUrl !== url) setUrl(cleanUrl);
+
+      const preview = await wishlistService.fetchLinkPreview(cleanUrl);
+      const hasServerData = Boolean(
+        preview &&
+          (preview.title || preview.description || preview.image_url || preview.price !== null)
+      );
+
+      if (hasServerData && preview) {
+        const filled: string[] = [];
+        if (preview.title) {
+          setTitle(preview.title);
+          filled.push('titre');
+        }
+        if (preview.description && !description.trim()) {
+          setDescription(preview.description);
+          filled.push('description');
+        }
+        if (preview.price !== null) {
+          setPrice(String(preview.price));
+          filled.push('prix');
+        }
+        if (preview.image_url) {
+          setImageUrl(preview.image_url);
+          filled.push('photo');
+        }
+
+        // Si le serveur n'a pas eu le titre, tente l'extraction depuis le slug de l'URL (Méthode 2)
+        if (!preview.title && !title.trim()) {
+          const slugTitle = parsed.extractedTitle ?? extractTitleFromUrlSlug(cleanUrl);
+          if (slugTitle) {
+            setTitle(slugTitle);
+            filled.push('titre (via lien)');
+          }
+        }
+
         setPreviewInfo(
-          'Ce site bloque l’aperçu automatique : vous pouvez saisir les informations manuellement.'
+          filled.length > 0
+            ? `Récupéré automatiquement : ${filled.join(', ')}.`
+            : 'Aperçu récupéré !'
         );
         return;
       }
 
-      const filled: string[] = [];
-      if (preview.title) {
-        setTitle(preview.title);
-        filled.push('titre');
+      // Méthode 2 (repli instantané quand Amazon/Fnac bloquent le serveur)
+      const fallbackTitle = parsed.extractedTitle ?? extractTitleFromUrlSlug(cleanUrl);
+      if (fallbackTitle && !title.trim()) {
+        setTitle(fallbackTitle);
+        setPreviewInfo(
+          'Titre extrait depuis le lien (ce site bloque la récupération auto de la photo et du prix).'
+        );
+      } else {
+        setPreviewInfo(
+          'Ce site bloque l’aperçu automatique : vous pouvez saisir le titre et le prix manuellement.'
+        );
       }
-      if (preview.description && !description.trim()) {
-        setDescription(preview.description);
-        filled.push('description');
-      }
-      if (preview.price !== null) {
-        setPrice(String(preview.price));
-        filled.push('prix');
-      }
-      if (preview.image_url) {
-        setImageUrl(preview.image_url);
-        filled.push('photo');
-      }
-
-      setPreviewInfo(
-        filled.length > 0
-          ? `Récupéré automatiquement : ${filled.join(', ')}.`
-          : 'Aperçu récupéré !'
-      );
     } finally {
       setFetchingPreview(false);
     }
@@ -209,8 +253,8 @@ export const GiftFormModal: React.FC<GiftFormModalProps> = ({
                     type="text"
                     inputMode="url"
                     value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://www.exemple.fr/produit"
+                    onChange={(e) => handleUrlInputChange(e.target.value)}
+                    placeholder="Collez un lien ou un partage mobile..."
                     className="w-full pl-10 pr-3 py-2.5 text-base sm:text-sm rounded-xl border border-gold/30 bg-alabaster/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-pine/20 focus:border-pine"
                   />
                 </div>
