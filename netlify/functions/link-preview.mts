@@ -283,6 +283,111 @@ function extractFallbackPrice(html: string): number | null {
   return null;
 }
 
+function isGenericBlockedTitle(title: string | null): boolean {
+  if (!title) return true;
+  const lower = title.toLowerCase().trim();
+  if (lower.length < 3) return true;
+  return /^(amazon(?:\.[a-z.]+)?|robot check|sorry!? something went wrong|just a moment|access denied|attention required|403|404|503|page introuvable|fnac(?:\.com)?)$/i.test(
+    lower
+  );
+}
+
+function extractTitleFromUrlSlug(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    const segments = parsed.pathname
+      .split('/')
+      .map((s) => {
+        try {
+          return decodeURIComponent(s);
+        } catch {
+          return s;
+        }
+      })
+      .filter(Boolean);
+
+    if (segments.length === 0) return null;
+
+    let candidate: string | null = null;
+    const dpIndex = segments.findIndex(
+      (s) => s.toLowerCase() === 'dp' || s.toLowerCase() === 'gp'
+    );
+    if (dpIndex > 0) {
+      candidate = segments[dpIndex - 1];
+    }
+
+    if (!candidate) {
+      const descriptive = segments.filter((seg) => {
+        const lower = seg.toLowerCase().replace(/\.(html?|php|aspx?)$/i, '');
+        if (lower.length < 4) return false;
+        if (
+          /^(fr|en|p|pd|dp|gp|product|products|produit|produits|item|items|article|shop|boutique|catalogue|d|ref)$/i.test(
+            lower
+          )
+        ) {
+          return false;
+        }
+        if (/^[a-z0-9]{8,14}$/i.test(lower) && !lower.includes('-')) return false;
+        if (/^\d+$/.test(lower)) return false;
+        return lower.includes('-') || lower.includes('_') || lower.length >= 8;
+      });
+      if (descriptive.length > 0) {
+        candidate = descriptive.sort((a, b) => b.length - a.length)[0];
+      }
+    }
+
+    if (!candidate) return null;
+
+    const cleaned = candidate
+      .replace(/\.(html?|php|aspx?)$/i, '')
+      .replace(/[-_](?:p|ref|id)?\d{5,}$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (cleaned.length < 4) return null;
+    const capitalized = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+    return truncateAtWord(capitalized, 85);
+  } catch {
+    return null;
+  }
+}
+
+async function resolveShortlinkRedirects(initialUrl: URL, signal: AbortSignal): Promise<URL> {
+  const shortHosts = /^(?:amzn\.eu|amzn\.to|a\.co|bit\.ly|tinyurl\.com|t\.co)$/i;
+  let current = initialUrl;
+
+  if (!shortHosts.test(current.hostname)) {
+    return current;
+  }
+
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetch(current.toString(), {
+      method: 'GET',
+      redirect: 'manual',
+      signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+        'Accept-Language': 'fr-FR,fr;q=0.9',
+      },
+    });
+
+    const location = res.headers.get('location');
+    if (!location) break;
+
+    const next = new URL(location, current.toString());
+    if (!['http:', 'https:'].includes(next.protocol) || isPrivateHostname(next.hostname)) {
+      break;
+    }
+    current = next;
+    if (res.status < 300 || res.status >= 400) break;
+  }
+
+  return current;
+}
+
 export default async (req: Request): Promise<Response> => {
   if (req.method !== 'GET') {
     return Response.json({ error: 'Méthode non autorisée.' }, { status: 405 });
@@ -309,12 +414,21 @@ export default async (req: Request): Promise<Response> => {
     return Response.json({ error: 'URL non autorisée.' }, { status: 400 });
   }
 
-  const domain = parsedTarget.hostname.replace(/^www\./, '');
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6500);
+  const timeout = setTimeout(() => controller.abort(), 7000);
+
+  let resolvedUrl = parsedTarget;
+  try {
+    resolvedUrl = await resolveShortlinkRedirects(parsedTarget, controller.signal);
+  } catch {
+    resolvedUrl = parsedTarget;
+  }
+
+  const domain = resolvedUrl.hostname.replace(/^www\./, '');
+  const slugFallbackTitle = extractTitleFromUrlSlug(resolvedUrl.toString());
 
   try {
-    const res = await fetch(parsedTarget.toString(), {
+    const res = await fetch(resolvedUrl.toString(), {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
@@ -325,9 +439,26 @@ export default async (req: Request): Promise<Response> => {
       },
     });
 
+    const finalUrl = res.url || resolvedUrl.toString();
+    const finalDomain = (() => {
+      try {
+        return new URL(finalUrl).hostname.replace(/^www\./, '');
+      } catch {
+        return domain;
+      }
+    })();
+    const finalSlugTitle = extractTitleFromUrlSlug(finalUrl) ?? slugFallbackTitle;
+
     if (!res.ok) {
       return Response.json(
-        { title: null, description: null, image_url: null, price: null, domain },
+        {
+          title: finalSlugTitle,
+          description: null,
+          image_url: null,
+          price: null,
+          domain: finalDomain,
+          resolved_url: finalUrl,
+        },
         { status: 200 }
       );
     }
@@ -339,7 +470,8 @@ export default async (req: Request): Promise<Response> => {
       jsonLd.title ??
       extractMetaContent(html, ['og:title', 'twitter:title']) ??
       extractTitleTag(html);
-    const title = cleanProductTitle(rawTitle, domain);
+    const cleanedHtmlTitle = cleanProductTitle(rawTitle, finalDomain);
+    const title = isGenericBlockedTitle(cleanedHtmlTitle) ? finalSlugTitle : cleanedHtmlTitle;
 
     const rawDescription =
       jsonLd.description ??
@@ -351,7 +483,7 @@ export default async (req: Request): Promise<Response> => {
       extractMetaContent(html, ['og:image', 'og:image:secure_url', 'twitter:image']);
     if (imageUrl) {
       try {
-        imageUrl = new URL(imageUrl, parsedTarget.toString()).toString();
+        imageUrl = new URL(imageUrl, finalUrl).toString();
       } catch {
         imageUrl = null;
       }
@@ -368,7 +500,8 @@ export default async (req: Request): Promise<Response> => {
         description,
         image_url: imageUrl,
         price,
-        domain,
+        domain: finalDomain,
+        resolved_url: finalUrl,
       },
       {
         status: 200,
@@ -379,7 +512,14 @@ export default async (req: Request): Promise<Response> => {
     );
   } catch {
     return Response.json(
-      { title: null, description: null, image_url: null, price: null, domain },
+      {
+        title: slugFallbackTitle,
+        description: null,
+        image_url: null,
+        price: null,
+        domain,
+        resolved_url: resolvedUrl.toString(),
+      },
       { status: 200 }
     );
   } finally {

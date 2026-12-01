@@ -118,6 +118,7 @@ export interface LinkPreviewResult {
   image_url: string | null;
   price: number | null;
   domain: string | null;
+  resolved_url?: string | null;
 }
 
 export interface UpdateProfileInput {
