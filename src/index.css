@@ -1,0 +1,48 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #FAF9F6;
+    color: #1F2937;
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  [role='button'],
+  [role='switch'] {
+    touch-action: manipulation;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+}
+
+@layer utilities {
+  .card-surface {
+    @apply bg-white border border-gold/25 rounded-2xl shadow-card transition-all duration-200;
+  }
+
+  .card-surface-interactive {
+    @apply bg-white border border-gold/25 rounded-2xl shadow-card hover:shadow-cardHover hover:border-gold/50 transition-all duration-200;
+  }
+}
+
+/* Fine scrollbar for horizontal segmented tabs on mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
